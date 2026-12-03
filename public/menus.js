@@ -854,6 +854,9 @@
       `${shortDate(t.t)} · Grade ${t.grade} · ${t.correct}/${t.completed} right (${Store.rewardPercent(t.correct, t.completed)}%) — +${t.minutes} min`), 'No rewards yet.'));
     body.append(historyList('Recent redemptions', r.redeemTx.slice(0, 5).map(t =>
       `${shortDate(t.t)} — ${t.minutes} min used`), 'Nothing redeemed yet.'));
+    body.append(historyList('Manual adjustments (parent)', r.adjustTx.slice(0, 20).map(t =>
+      `${new Date(t.t).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${profile.name} · ` +
+      `${t.minutes > 0 ? `+${t.minutes} min added` : `${-t.minutes} min deducted`} · Manual adjustment (balance ${t.before} → ${t.after} min)`), 'No manual adjustments yet.'));
     body.append(element('p', 'setting-help', rewardExplanation(cfg)));
   }
 

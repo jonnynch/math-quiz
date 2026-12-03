@@ -5,7 +5,7 @@
 // (Store.startPlay / tickPlay / endPlay) and charges it when the session ends, rounded UP to whole minutes. A new
 // session can only start while the balance is above 0; a running session always finishes and may leave the balance
 // negative. Children never see a parent question here. Playing never earns minutes. Manual adjustment of the bank
-// is parent-only and lives on the Screen-time page (bank-adjust.js), not here.
+// is parent-only and lives on the Screen-time page (bank-adjust.js), not here. The top navigation (nav.js) calls open()/close().
 (() => {
   'use strict';
 
@@ -249,6 +249,7 @@
     $('pzHost').innerHTML = '';
     document.body.classList.remove('pz-stage');
     $('pzStageView').classList.add('hidden');
+    $('pzRankView').classList.add('hidden');
     $('pzMenuView').classList.remove('hidden');
   }
 
@@ -278,8 +279,7 @@
     $('gameStatus').textContent = 'Ready to play';
   }
 
-  $('playzoneButton').addEventListener('click', open);
-  $('pzBack').addEventListener('click', close);
+  $('pzBack').addEventListener('click', close);   // back to the Quiz destination
   $('pzLeave').addEventListener('click', leaveStage);
   // The page going away (refresh, tab closed, app switched off) keeps the time played so far; the session is ended
   // on the next launch by Store.reconcilePlay.
@@ -288,5 +288,5 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   $('pzProfile').addEventListener('change', () => { profileId = $('pzProfile').value; renderMenu(); });
 
-  root.MQPlayzone = { register, open, close, games: () => games.map(g => g.id), game: (id) => games.find(g => g.id === id) || null, current: () => (running ? running.instance : null), balanceOf, menu: () => renderMenu(), reconcile: () => Store.reconcilePlay() };
+  root.MQPlayzone = { register, open, close, games: () => games.map(g => g.id), game: (id) => games.find(g => g.id === id) || null, current: () => (running ? running.instance : null), balanceOf, profileId: () => profileId, menu: () => renderMenu(), reconcile: () => Store.reconcilePlay() };
 })();

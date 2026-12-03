@@ -34,10 +34,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     await page.goto(url);
     await overflow(tag,'main menu');
     if(!(await evalp(()=>{const b=document.getElementById('playzoneButton').getBoundingClientRect();return b.width>100&&b.height>=44&&b.left>=0&&b.right<=innerWidth;}))) problems.push(`${tag} Playzone button missing or too small`);
+    { const navBox=await evalp(()=>[...document.querySelectorAll('#mainNav .nav-button')].map(b=>{const r=b.getBoundingClientRect();return {w:r.width,h:r.height,l:r.left,r:r.right,iw:innerWidth};}));
+      if(navBox.length!==3||navBox.some(b=>b.h<40||b.w<60||b.l<0||b.r>b.iw+0.5)) problems.push(`${tag} main navigation missing, too small or outside the screen`); }
     await page.click('#playzoneButton');
     await overflow(tag,'playzone menu');
     const cards=await evalp(()=>[...document.querySelectorAll('#pzGames .pz-card')].map(c=>{const r=c.getBoundingClientRect();return {l:r.left,r:r.right,w:r.width,h:r.height};}));
-    if(cards.length!==3) problems.push(`${tag} expected 3 game cards, got ${cards.length}`);
+    if(cards.length!==4) problems.push(`${tag} expected 4 game cards, got ${cards.length}`);
     if(cards.some(c=>c.l<0||c.r>W||c.w<150||c.h<150)) problems.push(`${tag} game cards outside the screen or too small`);
     if(ipadLandscape) await fits(tag,'playzone menu');
     if(W===1024) await page.screenshot({path:`${OUT}/menu_${tag}.png`});
@@ -116,6 +118,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     await page.click('#pzBack');
     const back=await evalp(()=>!document.getElementById('setupPanel').classList.contains('hidden'));
     if(!back) problems.push(`${tag} Back did not return to the main menu`);
+    await page.click('#parentNavButton');   // Screen time now lives in Parent Area
+    await overflow(tag,'parent area');
     await page.click('#bankButton');
     await page.click('#bankAdjustButton');
     await overflow(tag,'parent question');

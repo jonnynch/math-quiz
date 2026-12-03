@@ -114,5 +114,30 @@ S.save();
 ok(S.getProfiles()[0].trophies.stickers.unlocked.join() === 'stickers100,stickers200,stickers300', 'sticker trophies persist across save and reload');
 ok(T.cleanAll({ stickers: { unlocked: ['stickers100', 'stickers100', 'fake'] } }).stickers.unlocked.join() === 'stickers100', 'cleanAll filters and deduplicates sticker trophies');
 
+// --- Whack-a-Mole trophies: levels 5/10/15/20/25, scores 50/100/150/200
+ok(T.WHACK_TROPHIES.filter(x => x.field === 'level').map(x => x.target).join() === '5,10,15,20,25' && T.WHACK_TROPHIES.filter(x => x.field === 'score').map(x => x.target).join() === '50,100,150,200', 'Whack-a-Mole thresholds: five level trophies and four score trophies');
+ok(new Set(T.WHACK_TROPHIES.map(x => x.id)).size === 9 && ['level5', 'level10', 'level15', 'level25', 'score50', 'score100'].every(id => T.WHACK_TROPHIES.some(x => x.id === id)), 'trophy ids are unique and the existing ids are kept');
+{
+  const wp = { trophies: {} };
+  [[5, 'level5'], [10, 'level10'], [15, 'level15'], [20, 'level20'], [25, 'level25']].forEach(([lv, id]) => {
+    ok(T.recordWhack(wp, { level: lv - 1, score: 0 }).every(x => x.id !== id) && T.recordWhack(wp, { level: lv, score: 0 }).map(x => x.id).join() === id, `level trophy ${id} unlocks at level ${lv}, not before`);
+  });
+  [[50, 'score50'], [100, 'score100'], [150, 'score150'], [200, 'score200']].forEach(([sc, id]) => {
+    ok(T.recordWhack(wp, { level: 25, score: sc - 1 }).every(x => x.id !== id) && T.recordWhack(wp, { level: 25, score: sc }).map(x => x.id).join() === id, `score trophy ${id} unlocks at ${sc} points, not before`);
+  });
+  ok(T.recordWhack(wp, { level: 99, score: 999 }).length === 0 && T.whackProgress(wp).every(x => x.unlocked), 'each trophy is awarded once; all nine end up unlocked');
+}
+{
+  // trophies unlocked under the old thresholds stay unlocked
+  const old = T.cleanAll({ whack: { level: 40, score: 250, unlocked: ['level5', 'level10', 'level15', 'level25', 'level40', 'score50', 'score100', 'score250'] } }).whack;
+  ok(old.unlocked.length === 9 && old.level === 40 && old.score === 250, 'a profile that held every old trophy keeps all of them (retired ids map to the new ones)');
+  const part = T.cleanAll({ whack: { level: 6, score: 60, unlocked: ['level5', 'score50'] } }).whack;
+  ok(part.unlocked.join() === 'level5,score50', 'partly unlocked profiles are unchanged');
+  const mid = T.cleanAll({ whack: { level: 26, score: 120, unlocked: ['level25', 'score100'] } }).whack;
+  ok(mid.unlocked.join() === 'level5,level10,level15,level20,level25,score50,score100', 'an old level-25 trophy also keeps the lower level trophies');
+  const wp2 = { trophies: { whack: old } };
+  ok(T.recordWhack(wp2, { level: 1, score: 1 }).length === 0 && wp2.trophies.whack.unlocked.length === 9, 'recording a worse game afterwards does not change or re-award anything');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll trophy checks passed');
 process.exit(failures ? 1 : 0);

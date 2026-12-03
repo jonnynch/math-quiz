@@ -77,25 +77,30 @@
 
   // ---------- Whack-a-Mole trophies (same profile.trophies object, key `whack`) ----------
   // Same rules as Balloon Pop: best-ever values on the profile (`level` = highest level reached, `score` = best score in
-  // one game), each trophy awarded once, saved profiles only. Levels come every 10 points (level 5 = 40 points).
+  // one game), each trophy awarded once, saved profiles only. Levels come every 10 points (level 5 = 40 points). Easier thresholds: levels 5-25 in steps of 5, scores 50-200 in steps of 50.
   const WHACK_KEY = 'whack';
   const WHACK_TROPHIES = [
     { id: 'level5', icon: '🥉', name: 'Mole Spotter', field: 'level', target: 5, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
     { id: 'level10', icon: '🥈', name: 'Mole Catcher', field: 'level', target: 10, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
     { id: 'level15', icon: '🥇', name: 'Mole Master', field: 'level', target: 15, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
-    { id: 'level25', icon: '🏅', name: 'Mole Champion', field: 'level', target: 25, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
-    { id: 'level40', icon: '🏆', name: 'Whack Legend', field: 'level', target: 40, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'level20', icon: '🏅', name: 'Mole Champion', field: 'level', target: 20, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'level25', icon: '🏆', name: 'Whack Legend', field: 'level', target: 25, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
     { id: 'score50', icon: '🔨', name: 'Mole Whacker', field: 'score', target: 50, describe: (n) => `Score ${n} points in one game.` },
     { id: 'score100', icon: '🔨', name: 'Mole Basher', field: 'score', target: 100, describe: (n) => `Score ${n} points in one game.` },
-    { id: 'score250', icon: '🌟', name: 'Golden Hammer', field: 'score', target: 250, describe: (n) => `Score ${n} points in one game.` }
+    { id: 'score150', icon: '🔨', name: 'Mole Smasher', field: 'score', target: 150, describe: (n) => `Score ${n} points in one game.` },
+    { id: 'score200', icon: '🌟', name: 'Golden Hammer', field: 'score', target: 200, describe: (n) => `Score ${n} points in one game.` }
   ];
+  // Trophies from earlier versions that no longer exist keep their owner's progress: the retired id counts as the
+  // closest new one, and any trophy below an unlocked one in the same field is unlocked too (so nothing is lost).
+  const WHACK_RETIRED = { level40: 'level25', score250: 'score200' };
   const WHACK_FIELDS = ['level', 'score'];
 
   function cleanWhack(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
     const out = { level: count(r.level), score: count(r.score), unlocked: [] };
-    const ids = Array.isArray(r.unlocked) ? r.unlocked : [];
-    out.unlocked = WHACK_TROPHIES.map(t => t.id).filter(id => ids.includes(id));
+    const ids = (Array.isArray(r.unlocked) ? r.unlocked : []).map(id => WHACK_RETIRED[id] || id);
+    const owned = WHACK_TROPHIES.filter(t => ids.includes(t.id));
+    out.unlocked = WHACK_TROPHIES.filter(t => owned.some(o => o.field === t.field && o.target >= t.target)).map(t => t.id);
     return out;
   }
 

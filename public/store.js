@@ -94,6 +94,8 @@
   };
   const REWARD_TIER_MINS = [80, 90, 95, 100]; // accuracy % where each accuracy multiplier starts
   const MAX_REWARD_TX = 30;
+  const MAX_ADJUST = 600;   // largest single manual adjustment, in minutes
+  const MAX_ADJUST_LOG = 100;   // manual screen-time adjustments kept per profile (newest first)
   const MAX_SETTLED = 20;
 
   // Trophy rules live in trophies.js (loaded first in the browser; required directly in Node tests).
@@ -191,6 +193,9 @@
         correct: Math.min(whole(t.correct), whole(t.completed)), minutes: whole(t.minutes)
       })),
       redeemTx: list(r.redeemTx).filter(t => t && typeof t === 'object').map(t => ({ t: whole(t.t), minutes: whole(t.minutes) })),
+      // Audit log of parent adjustments: minutes is signed (+ added, - deducted); before/after are the balances around it.
+      adjustTx: (Array.isArray(r.adjustTx) ? r.adjustTx : []).filter(t => t && Number.isInteger(t.minutes) && t.minutes !== 0 && Math.abs(t.minutes) <= MAX_ADJUST).slice(0, MAX_ADJUST_LOG)
+        .map(t => ({ t: whole(t.t), minutes: t.minutes, before: Number.isInteger(t.before) ? t.before : 0, after: Number.isInteger(t.after) ? t.after : 0, source: 'manual' })),
       settled: (Array.isArray(r.settled) ? r.settled : []).filter(x => typeof x === 'string').map(x => x.slice(0, 30)).slice(0, MAX_SETTLED)
     };
   }
@@ -319,7 +324,6 @@
   // Backup import and Undo can overwrite profiles, balances and reward settings, so they are parent-only too.
   const IMPORT_DENIED = 'Parent verification is needed before importing or undoing a backup.';
   const rewardBalance = (profile) => (profile && profile.rewards ? profile.rewards.earned - profile.rewards.redeemed : 0);
-  const MAX_ADJUST = 600;   // largest single manual adjustment, in minutes
   // Parent redeem: spends minutes the bank really has. (Playzone is charged after play by endPlay, and may go negative.)
   function applyRedeem(profile, minutes) {
     const error = api.checkRedeem(profile, minutes);
@@ -640,7 +644,11 @@
       const before = rewardBalance(profile);   // a deduction may take the balance below zero
       if (delta > 0) profile.rewards.earned += delta;
       else profile.rewards.redeemed += -delta;
-      return { before, after: rewardBalance(profile), saved: save() };
+      const after = rewardBalance(profile);
+      const log = profile.rewards.adjustTx;
+      log.unshift({ t: Date.now(), minutes: delta, before, after, source: 'manual' });
+      log.length = Math.min(log.length, MAX_ADJUST_LOG);
+      return { before, after, saved: save() };
     },
     // Keeps the better of the stored and new value. kind: 'reaction' (ms, lower wins) or 'balloon' (score, higher wins).
     recordPlayzone(profile, kind, value) {

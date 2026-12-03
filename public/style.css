@@ -607,6 +607,34 @@ body.playing .question-board.visual-choices .answer-button { min-height: calc(72
 }
 
 /* ---------- Playzone (mini-games unlocked with Screen-time minutes) ---------- */
+/* ---------- Main navigation (Quiz / Playzone / Parent Area) and the Parent Area page ---------- */
+.main-nav { display: flex; gap: 8px; margin: 0 0 12px; }
+.nav-button { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 6px 10px; color: var(--navy); background: var(--surface); border: 2px solid var(--line); border-radius: 14px; font-size: 1.05rem; font-weight: 800; }
+.nav-button.active { color: white; background: var(--blue); border-color: var(--blue); box-shadow: 0 5px 12px #2563eb24; }
+.nav-button:disabled { opacity: .45; }
+body.playing .main-nav, body.pz-stage .main-nav { display: none; }
+@media (max-width: 420px) { .nav-button { flex-direction: column; gap: 2px; font-size: .92rem; min-height: 58px; } }
+@media (orientation: landscape) and (max-height: 520px) { .main-nav { margin-bottom: 8px; } .nav-button { min-height: 44px; } }
+.parent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-top: 8px; }
+.parent-card { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 18px; text-align: left; color: var(--navy); background: var(--blue-light); border: 2px solid var(--blue-line); border-radius: 16px; }
+.parent-card:active { transform: translateY(1px); }
+.parent-card strong { display: block; font-size: 1.15rem; }
+.parent-card small { display: block; color: var(--muted); font-size: .82rem; font-weight: 700; }
+
+/* ---------- Playzone ranking ---------- */
+.pz-rank-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.pz-rank-tabs .seg-button { flex: 1 1 140px; border-color: var(--line); background: var(--surface); }
+.pz-rank-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.pz-rank-row { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; min-height: 56px; padding: 8px 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 1.1rem; }
+.pz-rank-row.top { font-size: 1.25rem; font-weight: 800; }
+.pz-rank-row.top-1 { background: #fff7d6; border-color: #f4c430; }
+.pz-rank-row.top-2 { background: #f1f5f9; border-color: #aab4c3; }
+.pz-rank-row.top-3 { background: #fdeede; border-color: #d9955b; }
+.pz-rank-row.me { outline: 3px solid var(--blue); outline-offset: 1px; }
+.pz-rank-no { text-align: center; font-weight: 800; }
+.pz-rank-name { overflow-wrap: anywhere; }
+.pz-rank-value { color: var(--navy); white-space: nowrap; }
+
 .playzone-entry { display: flex; align-items: center; gap: 14px; width: 100%; margin-top: 12px; min-height: 64px; padding: 10px 18px; text-align: left; color: var(--navy); background: linear-gradient(135deg, #fff1c9, #ffd9e8 55%, #d7ecff); border: 2px solid #f5c7a0; border-radius: 16px; }
 .playzone-entry:active { transform: translateY(1px); }
 .playzone-entry strong { display: block; font-size: 1.15rem; }
@@ -802,3 +830,6 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
   .pz-whack-board { width: min(100%, calc(var(--app-h) - 120px)); min-width: 200px; justify-self: center; }
 }
 @media (prefers-reduced-motion: reduce) { .pz-mole { transition: none; } .pz-hole.golden .pz-mole, .pz-plus { animation: none; } }
+
+/* Wide, short screens (iPad landscape): the navigation row takes some height, so the game cards are a little shorter. */
+@media (orientation: landscape) and (min-width: 900px) and (max-height: 820px) { .pz-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); } .pz-card { min-height: 180px; } }
