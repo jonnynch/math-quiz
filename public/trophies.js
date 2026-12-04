@@ -75,6 +75,56 @@
     });
   }
 
+  // ---------- Whack-a-Mole trophies (same profile.trophies object, key `whack`) ----------
+  // Same rules as Balloon Pop: best-ever values on the profile (`level` = highest level reached, `score` = best score in
+  // one game), each trophy awarded once, saved profiles only. Levels come every 10 points (level 5 = 40 points). Easier thresholds: levels 5-25 in steps of 5, scores 50-200 in steps of 50.
+  const WHACK_KEY = 'whack';
+  const WHACK_TROPHIES = [
+    { id: 'level5', icon: '🥉', name: 'Mole Spotter', field: 'level', target: 5, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'level10', icon: '🥈', name: 'Mole Catcher', field: 'level', target: 10, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'level15', icon: '🥇', name: 'Mole Master', field: 'level', target: 15, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'level20', icon: '🏅', name: 'Mole Champion', field: 'level', target: 20, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'level25', icon: '🏆', name: 'Whack Legend', field: 'level', target: 25, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
+    { id: 'score50', icon: '🔨', name: 'Mole Whacker', field: 'score', target: 50, describe: (n) => `Score ${n} points in one game.` },
+    { id: 'score100', icon: '🔨', name: 'Mole Basher', field: 'score', target: 100, describe: (n) => `Score ${n} points in one game.` },
+    { id: 'score150', icon: '🔨', name: 'Mole Smasher', field: 'score', target: 150, describe: (n) => `Score ${n} points in one game.` },
+    { id: 'score200', icon: '🌟', name: 'Golden Hammer', field: 'score', target: 200, describe: (n) => `Score ${n} points in one game.` }
+  ];
+  // Trophies from earlier versions that no longer exist keep their owner's progress: the retired id counts as the
+  // closest new one, and any trophy below an unlocked one in the same field is unlocked too (so nothing is lost).
+  const WHACK_RETIRED = { level40: 'level25', score250: 'score200' };
+  const WHACK_FIELDS = ['level', 'score'];
+
+  function cleanWhack(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const out = { level: count(r.level), score: count(r.score), unlocked: [] };
+    const ids = (Array.isArray(r.unlocked) ? r.unlocked : []).map(id => WHACK_RETIRED[id] || id);
+    const owned = WHACK_TROPHIES.filter(t => ids.includes(t.id));
+    out.unlocked = WHACK_TROPHIES.filter(t => owned.some(o => o.field === t.field && o.target >= t.target)).map(t => t.id);
+    return out;
+  }
+
+  // Keeps the best values and returns the trophies newly unlocked by them. A trophy is only ever awarded once.
+  function recordWhack(profile, stats) {
+    if (!profile || !stats) return [];
+    if (!profile.trophies || typeof profile.trophies !== 'object') profile.trophies = {};
+    const p = profile.trophies[WHACK_KEY] = cleanWhack(profile.trophies[WHACK_KEY]);
+    WHACK_FIELDS.forEach(f => { p[f] = Math.max(p[f], count(stats[f])); });
+    const won = [];
+    WHACK_TROPHIES.forEach(t => {
+      if (!p.unlocked.includes(t.id) && p[t.field] >= t.target) { p.unlocked.push(t.id); won.push(t); }
+    });
+    return won;
+  }
+
+  function whackProgress(profile) {
+    const p = cleanWhack(profile && profile.trophies && profile.trophies[WHACK_KEY]);
+    return WHACK_TROPHIES.map(t => {
+      const unlocked = p.unlocked.includes(t.id);
+      return { tier: t, target: t.target, value: unlocked ? t.target : Math.min(p[t.field], t.target), unlocked, description: t.describe(t.target) };
+    });
+  }
+
   // ---------- Sticker Collection trophies (same profile.trophies object, key `stickers`) ----------
   const STICKER_KEY = 'stickers';
   const STICKER_TROPHIES = [
@@ -147,6 +197,7 @@
     if (!raw || typeof raw !== 'object') return out;
     LEVELS.forEach(level => { if (raw[level] && typeof raw[level] === 'object') out[level] = cleanProgress(raw[level]); });
     if (raw[BALLOON_KEY] && typeof raw[BALLOON_KEY] === 'object') out[BALLOON_KEY] = cleanBalloon(raw[BALLOON_KEY]);
+    if (raw[WHACK_KEY] && typeof raw[WHACK_KEY] === 'object') out[WHACK_KEY] = cleanWhack(raw[WHACK_KEY]);
     if (raw[STICKER_KEY] && typeof raw[STICKER_KEY] === 'object') out[STICKER_KEY] = cleanStickers(raw[STICKER_KEY]);
     return out;
   }
@@ -196,10 +247,11 @@
   function unlockedCount(profile) {
     return LEVELS.reduce((sum, level) => sum + progressFor(profile, level).filter(t => t.unlocked).length, 0)
       + balloonProgress(profile).filter(t => t.unlocked).length
+      + whackProgress(profile).filter(t => t.unlocked).length
       + stickerProgress(profile).filter(t => t.unlocked).length;
   }
 
-  const api = { BALLOON_TROPHIES, recordBalloon, balloonProgress, STICKER_TROPHIES, recordStickers, stickerProgress, TARGETS, TIERS, LEVELS, emptyProgress, cleanProgress, cleanAll, record, resetStreak, progressFor, unlockedCount };
+  const api = { BALLOON_TROPHIES, recordBalloon, balloonProgress, WHACK_TROPHIES, recordWhack, whackProgress, STICKER_TROPHIES, recordStickers, stickerProgress, TARGETS, TIERS, LEVELS, emptyProgress, cleanProgress, cleanAll, record, resetStreak, progressFor, unlockedCount };
   root.MQTrophies = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -14,7 +14,9 @@ Touch-friendly maths quiz for ages 2–6 and Grades 1–6, played Solo or 1 vs 1
 | `public/game.js` | Game flow, answers, timers and results |
 | `public/parent.js`, `report.js` | Parent gate, progress report and CSV export |
 | `public/audio.js`, `menus.js` | Read-aloud, sounds, settings and profiles UI |
+| `public/nav.js` | Top navigation: Quiz, Playzone, Parent Area (Progress, Screen time, Settings) |
 | `public/playzone.js`, `public/pz-*.js` | Playzone shell and separate mini-games |
+| `public/rankings.js` | Playzone rankings, read from profile personal bests |
 | `public/style.css` | All layout, palettes and text scaling |
 | `public/sw.js`, `pwa.js`, `manifest.webmanifest` | Offline and install support |
 | `tests/` | Node/browser checks; see `docs/TESTING.md` |

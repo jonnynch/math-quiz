@@ -390,7 +390,7 @@
       return;
     }
     const profile = Store.getProfile($('achievementsProfile').value) || profiles[0];
-    const total = Trophies.LEVELS.length * Trophies.TIERS.length + Trophies.BALLOON_TROPHIES.length + Trophies.STICKER_TROPHIES.length;
+    const total = Trophies.LEVELS.length * Trophies.TIERS.length + Trophies.BALLOON_TROPHIES.length + Trophies.WHACK_TROPHIES.length + Trophies.STICKER_TROPHIES.length;
     $('achievementsSummary').textContent = `🏆 ${Trophies.unlockedCount(profile)} / ${total} trophies collected`;
     Trophies.LEVELS.forEach(level => {
       const trophies = Trophies.progressFor(profile, level);
@@ -412,6 +412,15 @@
     balloon.forEach(t => bg.append(trophyCard(t)));
     bs.append(bh, bg);
     list.append(bs);
+    // Whack-a-Mole trophies (same page, same cards; kept per profile)
+    const whack = Trophies.whackProgress(profile);
+    const ws = element('section', 'trophy-level trophy-whack');
+    const wh = element('div', 'trophy-level-head');
+    wh.append(element('h3', '', '🔨 Whack-a-Mole'), element('span', 'trophy-level-count', `${whack.filter(t => t.unlocked).length} / ${whack.length}`));
+    const wg = element('div', 'trophy-grid');
+    whack.forEach(t => wg.append(trophyCard(t)));
+    ws.append(wh, wg);
+    list.append(ws);
     // Sticker Collection trophies (same page, same cards; kept per profile)
     const stickers = Trophies.stickerProgress(profile);
     const ss = element('section', 'trophy-level trophy-stickers');
@@ -845,6 +854,9 @@
       `${shortDate(t.t)} · Grade ${t.grade} · ${t.correct}/${t.completed} right (${Store.rewardPercent(t.correct, t.completed)}%) — +${t.minutes} min`), 'No rewards yet.'));
     body.append(historyList('Recent redemptions', r.redeemTx.slice(0, 5).map(t =>
       `${shortDate(t.t)} — ${t.minutes} min used`), 'Nothing redeemed yet.'));
+    body.append(historyList('Manual adjustments (parent)', r.adjustTx.slice(0, 20).map(t =>
+      `${new Date(t.t).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${profile.name} · ` +
+      `${t.minutes > 0 ? `+${t.minutes} min added` : `${-t.minutes} min deducted`} · Manual adjustment (balance ${t.before} → ${t.after} min)`), 'No manual adjustments yet.'));
     body.append(element('p', 'setting-help', rewardExplanation(cfg)));
   }
 

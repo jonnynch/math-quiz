@@ -28,12 +28,15 @@
       <div class="top-actions">
         <button id="achievementsButton" class="secondary-button small" type="button">🏆 Achievements</button>
         <button id="profilesButton" class="secondary-button small" type="button">👤 Profiles</button>
-        <button id="reportButton" class="secondary-button small" type="button">📊 Progress</button>
-        <button id="bankButton" class="secondary-button small" type="button">⏱ Screen time</button>
-        <button id="settingsButton" class="secondary-button small" type="button">⚙️ Settings</button>
         <span id="gameStatus" class="status-pill">Ready to play</span>
       </div>
     </header>
+
+    <nav id="mainNav" class="main-nav" aria-label="Main">
+      <button id="quizNavButton" class="nav-button active" type="button" aria-current="page"><span aria-hidden="true">🧮</span> Quiz</button>
+      <button id="playzoneButton" class="nav-button" type="button"><span aria-hidden="true">🎈</span> Playzone</button>
+      <button id="parentNavButton" class="nav-button" type="button"><span aria-hidden="true">👪</span> Parent Area</button>
+    </nav>
 
     <section id="setupPanel" class="panel setup-panel">
       <div class="section-heading">
@@ -98,7 +101,20 @@
       </div>
       <p class="setup-note">In 1 vs 1, each player has their own answer area. Topics are available from Grade 1.</p>
       <button id="startButton" class="primary-button" type="button">Start Game <span aria-hidden="true">→</span></button>
-      <button id="playzoneButton" class="playzone-entry" type="button"><span class="pz-entry-icon" aria-hidden="true">🎈</span><span><strong>Playzone</strong><small>Fun games, unlocked with screen-time minutes</small></span></button>
+    </section>
+
+    <section id="parentPanel" class="panel parent-panel hidden">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">FOR PARENTS</p>
+          <h2>Parent Area</h2>
+        </div>
+      </div>
+      <div class="parent-grid">
+        <button id="reportButton" class="parent-card" type="button"><span class="pz-entry-icon" aria-hidden="true">📊</span><span><strong>Progress</strong><small>Progress reports and CSV export</small></span></button>
+        <button id="bankButton" class="parent-card" type="button"><span class="pz-entry-icon" aria-hidden="true">⏱</span><span><strong>Screen time</strong><small>Minutes, adjustments and history</small></span></button>
+        <button id="settingsButton" class="parent-card" type="button"><span class="pz-entry-icon" aria-hidden="true">⚙️</span><span><strong>Settings</strong><small>Colours, text size, sound and install</small></span></button>
+      </div>
     </section>
 
     <section id="playzonePanel" class="panel pz-panel hidden">
@@ -107,6 +123,7 @@
           <button id="pzBack" class="secondary-button small" type="button">← Back</button>
           <div class="pz-head-title"><p class="eyebrow">PLAYZONE</p><h2>Pick a game</h2></div>
           <div class="pz-bank">
+            <button id="pzRankButton" class="secondary-button small" type="button">🏆 Ranking</button>
             <span id="pzProfileRow"><select id="pzProfile" aria-label="Whose minutes?"></select></span>
             <span id="pzBalance" class="status-pill"></span>
           </div>
@@ -114,6 +131,16 @@
         <p id="pzNotice" class="setting-help hidden" role="status"></p>
         <div id="pzGames" class="pz-grid"></div>
         <div id="pzConfirm" class="pz-confirm hidden"></div>
+      </div>
+      <div id="pzRankView" class="hidden">
+        <div class="pz-stage-head">
+          <button id="pzRankBack" class="secondary-button small" type="button">← Playzone</button>
+          <h2>🏆 Ranking</h2>
+        </div>
+        <div id="pzRankTabs" class="pz-rank-tabs" role="group" aria-label="Choose a game"></div>
+        <p id="pzRankMetric" class="setting-title"></p>
+        <ol id="pzRankList" class="pz-rank-list"></ol>
+        <p id="pzRankEmpty" class="empty-note hidden">No records yet. Play this game to be the first on the board! 🎉</p>
       </div>
       <div id="pzStageView" class="hidden">
         <div class="pz-stage-head">
@@ -332,11 +359,14 @@
   <script src="audio.js"></script>
   <script src="menus.js"></script>
   <script src="playzone.js"></script>
+  <script src="rankings.js"></script>
   <script src="bank-adjust.js"></script>
   <script src="pz-designer.js"></script>
   <script src="pz-reaction.js"></script>
   <script src="pz-balloon.js"></script>
+  <script src="pz-whack.js"></script>
   <script src="game.js"></script>
+  <script src="nav.js"></script>
   <script src="pwa.js"></script>
 </body>
 </html>

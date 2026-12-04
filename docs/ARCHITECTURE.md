@@ -12,7 +12,7 @@ store.js      -> window.MQStore       (localStorage; also module.exports)
 audio.js      -> window.MQAudio      (read-aloud via speechSynthesis + Web Audio sound effects; both optional, off by default)
 menus.js      -> window.MQMenus       (Settings/Profiles windows + profile <select>s)
 playzone.js   -> window.MQPlayzone    (Playzone shell: menu, start screen, usage sessions, stage; games register themselves)
-pz-designer.js, pz-reaction.js, pz-balloon.js  -> register the three Playzone games
+pz-designer.js, pz-reaction.js, pz-balloon.js, pz-whack.js  -> register the four Playzone games
 game.js       -> uses all three; owns game state, rounds, rewards, results
 ```
 Load order in `index.html` matters: questions → store → menus → game. `game.js` runs last, fills the level selects, calls `MQMenus.init()` and sets `MQMenus.onProfileChosen`.
@@ -138,6 +138,10 @@ Opened from the **Playzone** button under Start Game; **← Back** returns to th
 - Settings: `.seg-button[data-setting][data-value]` → `MQStore.setSetting` → `html[data-palette]`, `html[data-text]`, `html[data-read-aloud]`. `readAloud` and `sound` are additive settings (no schema bump; missing/invalid values become `off`). A 🔊 Listen button is built on every board when `speechSynthesis` exists and shown only while read-aloud is on; with read-aloud on, Solo Age 2–6 also reads each new question once. Speech never describes the pictures (it would give away the answer) and never delays the next question.
 - Profiles window: list, expandable details (sticker book, best timed scores, last 5 games), two-step delete ("Tap again to delete"), add form with avatar picker. Rebuilds with `textContent` only.
 - Escape or a backdrop tap closes a window; `body.modal-open` stops background scrolling.
+
+### Whack-a-Mole (`pz-whack.js`)
+- Endless 3×3 game with 5 lives (same hearts UI and `ctx.begin()` / `ctx.end('over')` session handling as Balloon Pop). One mole at a time (never the same hole twice in a row); normal = 1 point, golden (10%) = 3. A mole that hides unhit costs exactly one life; game over at 0 lives shows score and highest level with Play again. Level = floor(score / 10) + 1, no maximum, never reset by losing a life. Visible time: 1500 / 1300 / 1100 / 900 / 750 ms for levels 1–5, then × 0.96 per level, minimum 400 ms (from level 21); the pause between moles scales with it (min 300 ms after a miss, 150 ms after a hit). Input is `pointerdown` (`click` only when `detail === 0`).
+- Trophies (`trophies.js`, key `whack`, saved profiles only, best-ever `level` and `score`): levels 5 / 10 / 15 / 25 / 40 and single-game scores 50 / 100 / 250; shown on the Achievements page. Tests: `npm run test:whack`.
 
 ### Balloon Pop progression (`pz-balloon.js`, `trophies.js`)
 - **Levels** are endless: `level = floor(pops / CONFIG.levelEvery)` (4 pops), shown as level + 1, with no maximum. Only balloon *pops* raise the level; combo bonus points raise the *score* only, so they never skip levels. Personal best uses the total score.
