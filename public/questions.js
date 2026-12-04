@@ -2840,6 +2840,15 @@
       }
       return side.plain(T).concat('plain');
     };
+    // A multiplication side needs a composite target of 4-18 (3 × 4, 2 × 9). The negative-heavy target below rarely allows one,
+    // so a share of questions is built around a multiplication side first (the other side is any non-multiplication form).
+    if (Math.random() < 0.15) {
+      const T = choose([4, 6, 8, 9, 10, 12, 14, 15, 16, 18]);
+      let T2 = T;
+      if (Math.random() >= 0.25) { do { T2 = T + choose([-1, 1]) * intBetween(1, 6); } while (T2 < -12 || T2 > 18); }
+      const m = side.mul(T).concat('mul'), o = build(T2, 'mul'), [left, right] = Math.random() < 0.5 ? [m, o] : [o, m];
+      return makeCompareQuestion(`Compare: ${left[0]} ? ${right[0]}`, sign(left[1] - right[1]));
+    }
     const equal = Math.random() < 0.25, T = Math.random() < 0.55 ? -intBetween(1, 12) : intBetween(-4, 15);
     let T2 = T;
     if (!equal) { do { T2 = T + choose([-1, 1]) * intBetween(1, 6); } while (T2 < -12 || T2 > 18); }
