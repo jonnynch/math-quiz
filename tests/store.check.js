@@ -256,9 +256,9 @@ Parent.lock();
   ok(mins(1, 100, 100) === 15, '100% x1.5');
   ok([1, 2, 3, 4, 5, 6].map(g => mins(g, 100, 100)).join() === '15,16,18,19,21,22', 'difficulty multipliers rise from Grade 1 to Grade 6');
   ok(mins(0, 50, 50) === 0 && mins(7, 50, 50) === 0 && mins('age5', 50, 50) === 0, 'only Grade 1-6 can earn');
-  ok(R.rewardAnswer(kid, 's0', 'age5', true) === false && R.rewardAnswer(kid, 's0', 0, true) === false && !kid.rewards.session, 'age levels never start reward progress');
+  ok(R.rewardAnswer(kid, 's0', 'age5', true, 'all') === false && R.rewardAnswer(kid, 's0', 0, true, 'all') === false && !kid.rewards.session, 'age levels never start reward progress');
 
-  const answer = (id, grade, n, right) => { for (let i = 0; i < n; i++) R.rewardAnswer(kid, id, grade, i < right); };
+  const answer = (id, grade, n, right) => { for (let i = 0; i < n; i++) R.rewardAnswer(kid, id, grade, i < right, 'all'); };
   answer('s1', 3, 12, 11);
   let res = R.settleRewards(kid, 's1');
   ok(res.settled && !res.batch && res.pending.completed === 12 && R.rewardBalance(kid) === 0 && kid.rewards.earnTx.length === 0, 'a short session earns nothing yet; its progress is carried forward');
@@ -269,7 +269,7 @@ Parent.lock();
   ok(res.batch && res.batch.completed === 22 && res.batch.correct === 21 && res.batch.minutes === 3 && R.rewardBalance(kid) === 3 && !kid.rewards.pending[3], 'carried progress joins the next session at the same grade and pays as one batch (21 of 22 = 3 min)');
   const before = JSON.stringify(kid.rewards);
   ok(R.settleRewards(kid, 's3').settled === false && JSON.stringify(kid.rewards) === before, 'settling the same session twice adds nothing');
-  ok(R.rewardAnswer(kid, 's3', 3, true) === false, 'a settled session cannot receive more answers');
+  ok(R.rewardAnswer(kid, 's3', 3, true, 'all') === false, 'a settled session cannot receive more answers');
   answer('s4', 5, 20, 15); res = R.settleRewards(kid, 's4');
   ok(res.batch && res.batch.minutes === 0 && kid.rewards.earnTx[0].minutes === 0 && !kid.rewards.pending[5] && R.rewardBalance(kid) === 3, 'a batch under 80% earns 0 and is used up');
 
@@ -286,7 +286,7 @@ Parent.lock();
   ok(rd.redeemed === 5 && rd.saved && R2.rewardBalance(k2) === 2 && k2.rewards.earned === 7 && k2.rewards.redeemed === 5 && k2.rewards.redeemTx.length === 1, 'redeeming lowers the balance and is recorded');
   R2.addProfile('Sib', '🦊');
   const sib = R2.getProfiles()[1];
-  R2.rewardAnswer(sib, 'x1', 2, true); R2.settleRewards(sib, 'x1');
+  R2.rewardAnswer(sib, 'x1', 2, true, 'all'); R2.settleRewards(sib, 'x1');
   ok(R2.rewardBalance(sib) === 0 && R2.rewardBalance(k2) === 2 && sib.rewards.pending[2].completed === 1, 'each profile has its own balance and progress');
 
   const backup = R2.parseBackup(R2.exportText());
@@ -311,20 +311,20 @@ Parent.lock();
   ok(R2.resetRewardConfig().saved === true && R2.getRewardConfig().minBatch === 20, 'reset works again once saving succeeds');
 
   // Reward progress save failures are reported and never double-count.
-  const okAns = R2.rewardAnswer(k2, 'f1', 3, true);
+  const okAns = R2.rewardAnswer(k2, 'f1', 3, true, 'all');
   ok(okAns.counted === true && okAns.saved === true && k2.rewards.session.completed === 1, 'successful reward save is reported as counted and saved');
   const rBefore = JSON.stringify(k2.rewards);
   globalThis.__fail = true;
-  const badAns = R2.rewardAnswer(k2, 'f1', 3, true);
-  const badAns2 = R2.rewardAnswer(k2, 'f1', 3, true); // a retry of the same answer
+  const badAns = R2.rewardAnswer(k2, 'f1', 3, true, 'all');
+  const badAns2 = R2.rewardAnswer(k2, 'f1', 3, true, 'all'); // a retry of the same answer
   globalThis.__fail = false;
   ok(badAns.saved === false && badAns.counted === false && badAns2.saved === false, 'failed reward save is reported to the caller');
   ok(JSON.stringify(k2.rewards) === rBefore, 'failed reward saves leave progress unchanged (no double counting on retry)');
-  ok(R2.rewardAnswer(k2, 'f1', 3, true).saved === true && k2.rewards.session.completed === 2, 'after saving works again the answer counts once');
+  ok(R2.rewardAnswer(k2, 'f1', 3, true, 'all').saved === true && k2.rewards.session.completed === 2, 'after saving works again the answer counts once');
   globalThis.__fail = true;
-  const staleFail = R2.rewardAnswer(k2, 'f2', 4, true); // would close session f1 first
+  const staleFail = R2.rewardAnswer(k2, 'f2', 4, true, 'all'); // would close session f1 first
   globalThis.__fail = false;
-  ok(staleFail.saved === false && JSON.stringify(k2.rewards.session) === JSON.stringify({ id: 'f1', grade: 3, completed: 2, correct: 2 }) && !k2.rewards.pending[3], 'a failed save also undoes closing the previous session');
+  ok(staleFail.saved === false && JSON.stringify(k2.rewards.session) === JSON.stringify({ id: 'f1', grade: 3, topic: 'all', completed: 2, correct: 2 }) && !k2.rewards.pending[3], 'a failed save also undoes closing the previous session');
   Parent.lock();
 }
 
@@ -393,7 +393,7 @@ Parent.lock();
     const f = freshStore();
     f.S.addProfile('Kid', '🐼');
     const kid = f.S.getProfiles()[0];
-    for (let i = 0; i < 20; i++) f.S.rewardAnswer(kid, 'tx1', 3, true);
+    for (let i = 0; i < 20; i++) f.S.rewardAnswer(kid, 'tx1', 3, true, 'all');
     return { ...f, kid };
   };
   {
@@ -573,7 +573,7 @@ Parent.lock();
   const setGrade = (S, p, g) => { unlockParent(); const r = S.setSchoolGrade(p, g); Parent.lock(); return r; };
   // The real answer -> settle -> payout path. 100 first-attempt answers, all correct, in one session.
   const play = (S, p, id, gameGrade, n = 100, right = n) => {
-    for (let i = 0; i < n; i++) S.rewardAnswer(p, id, gameGrade, i < right);
+    for (let i = 0; i < n; i++) S.rewardAnswer(p, id, gameGrade, i < right, 'all');
     return S.settleRewards(p, id);
   };
   // 100/100 correct pays 15 x grade multiplier (1.0, 1.1, 1.2, 1.3, 1.4, 1.5), rounded down once: 15, 16, 18, 19, 21, 22.
@@ -595,7 +595,7 @@ Parent.lock();
   const gBackup = G.parseBackup(G.exportText());
   ok(gBackup.profiles[0].schoolGrade === 2, 'export -> parse keeps the school grade');
   const oldLoaded = freshStore({ 'mathQuizBattle.v1': JSON.stringify({ schema: 2, profiles: [{ id: 'o1', name: 'Old', stickers: ['🦄'], totals: { games: 4 }, rewards: { earned: 12, redeemed: 2, pending: { 2: { completed: 5, correct: 5 } } }, playzone: { balloonBest: 9 }, lastSetup: { difficulty: 'grade2', topic: 'all' } }] }) }).S.getProfiles()[0];
-  ok(oldLoaded.schoolGrade === null && oldLoaded.stickers.length === 1 && oldLoaded.totals.games === 4 && oldLoaded.rewards.earned === 12 && oldLoaded.rewards.redeemed === 2 && oldLoaded.rewards.pending[2].completed === 5 && oldLoaded.playzone.balloonBest === 9 && oldLoaded.lastSetup.difficulty === 'grade2', 'an existing profile loads with the school grade not set and keeps its scores, stickers, rewards and Playzone data');
+  ok(oldLoaded.schoolGrade === null && oldLoaded.stickers.length === 1 && oldLoaded.totals.games === 4 && oldLoaded.rewards.earned === 12 && oldLoaded.rewards.redeemed === 2 && !Object.keys(oldLoaded.rewards.pending).length && oldLoaded.playzone.balloonBest === 9 && oldLoaded.lastSetup.difficulty === 'grade2', 'an existing profile loads with the school grade not set and keeps its scores, stickers, earned minutes and Playzone data (legacy pending progress is cleared by the Mixed All rule)');
   const oldBackup = G.parseBackup(JSON.stringify({ app: 'mathQuizBattle', schema: 1, profiles: [{ id: 'b1', name: 'Bk', rewards: { earned: 5 } }] }));
   ok(!oldBackup.error && oldBackup.profiles[0].schoolGrade === null && oldBackup.profiles[0].rewards.earned === 5, 'an old backup without a school grade imports safely as not set');
   const badGrades = [0, 7, -1, 2.5, '3', null, 'x', NaN].map(g => G.parseBackup(JSON.stringify({ app: 'mathQuizBattle', schema: 2, profiles: [{ id: 'g' + String(g), name: 'G', schoolGrade: g }] })).profiles[0].schoolGrade);
@@ -663,7 +663,7 @@ Parent.lock();
   ({ S: G, mem: gm } = freshStore());
   const sp = G.addProfile('Stale', '🐯').profile;
   setGrade(G, sp, 3);
-  for (let i = 0; i < 20; i++) G.rewardAnswer(sp, 'st1', 1, true);   // page closed before the game ends
+  for (let i = 0; i < 20; i++) G.rewardAnswer(sp, 'st1', 1, true, 'all');   // page closed before the game ends
   const reloadedStale = freshStore(gm).S.getProfiles()[0];
   ok(reloadedStale.rewards.earned === 1 && reloadedStale.rewards.earnTx[0].minutes === 1 && !reloadedStale.rewards.session, 'a leftover session is settled on load using the saved school grade (3 x 0.5 -> 1 minute)');
 
@@ -682,6 +682,83 @@ Parent.lock();
   ok(tiers.join() === '4,5,6,7', 'accuracy multipliers still apply under the halving (80% 8 -> 4, 90% 10.8 -> 5, 95% 13.3 -> 6, 100% 15 -> 7)');
   ok(JSON.stringify({ s: ex.stickers, t: ex.totals, b: ex.bests, h: ex.history, tr: ex.trophies, pz: ex.playzone }) === exBefore && ex.rewards.redeemed === 2, 'scores, totals, stickers, trophies, history, Playzone data and redeemed minutes are not touched by the multiplier');
   ok(freshStore(gm).S.getProfiles()[0].schoolGrade === 3, 'the school grade is stored with the rest of the profile');
+}
+
+// --- screen time is earned ONLY through Mixed All Questions (Grade 1-6, saved profile)
+{
+  const ans = (S, p, id, grade, topic, n, right = n) => { for (let i = 0; i < n; i++) S.rewardAnswer(p, id, grade, i < right, topic); };
+  let { S: M, mem: mm } = freshStore();
+  const kid = M.addProfile('Kid', '🐼').profile;
+  const sib = M.addProfile('Sib', '🦊').profile;
+  const topics = ['all', 'mixed', 'add', 'sub', 'mul', 'div', 'tables', 'numbers', 'fractions', 'decimals', 'percentages', 'ratio', 'probability', 'algebra', 'statistics', 'money', 'clock', 'shapes', 'patterns', 'data', undefined, null, ''];
+  ok(M.REWARD_TOPIC === 'all' && M.isRewardEligible(1, 'all'), 'the reward topic is the canonical Mixed All value');
+  ok([1, 2, 3, 4, 5, 6].every(g => M.isRewardEligible(g, 'all')), 'Grade 1-6 Mixed All is eligible');
+  ok([1, 2, 3, 4, 5, 6].every(g => topics.filter(t => t !== 'all').every(t => !M.isRewardEligible(g, t))), 'Grade 1-6 individual topics are never eligible');
+  ok(['toddler', 'age4', 'age5', 'age6', 'age2', 0, 7, null, undefined].every(g => !M.isRewardEligible(g, 'all')), 'age levels and invalid grades are never eligible, even for Mixed All');
+
+  // individual-topic answers never create progress or a session
+  let all = true;
+  for (let g = 1; g <= 6; g++) topics.filter(t => t !== 'all').forEach(t => { if (M.rewardAnswer(kid, 'i' + g, g, true, t) !== false) all = false; });
+  ok(all && !kid.rewards.session && !Object.keys(kid.rewards.pending).length, 'individual-topic (or missing-topic) answers are rejected and create no session or pending progress');
+  ok(M.rewardAnswer(kid, 'noTopic', 3, true) === false && M.settleRewards(kid, 'i3').settled === false && M.rewardBalance(kid) === 0, 'an answer without a topic is rejected and settling an unknown session pays nothing');
+
+  // Mixed All accumulates across games; individual topics never join an existing Mixed All batch
+  ans(M, kid, 'a1', 3, 'all', 8); M.settleRewards(kid, 'a1');
+  const pend = JSON.stringify(kid.rewards.pending);
+  ans(M, kid, 'a2', 3, 'tables', 30); const r2 = M.settleRewards(kid, 'a2');
+  ok(r2.settled === false && JSON.stringify(kid.rewards.pending) === pend && !kid.rewards.session && M.rewardBalance(kid) === 0, 'an individual-topic session never contributes to (or pays) an existing Mixed All batch');
+  ans(M, kid, 'a3', 3, 'all', 4); M.settleRewards(kid, 'a3');
+  ans(M, kid, 'a4', 4, 'all', 5); M.settleRewards(kid, 'a4');
+  ok(kid.rewards.pending[3].completed === 12 && kid.rewards.pending[4].completed === 5, 'Mixed All progress accumulates across games and grades stay separate');
+  ans(M, kid, 'a5', 3, 'all', 8); const paid = M.settleRewards(kid, 'a5');
+  ok(paid.batch && paid.batch.completed === 20 && paid.batch.minutes === 3 && M.rewardBalance(kid) === 3 && !kid.rewards.pending[3], 'a Mixed All batch of 20 at 100% in Grade 3 still pays with unchanged multipliers (20 x 0.1 x 1.5 x 1.2 = 3.6 -> 3)');
+
+  // switching profiles cannot transfer eligibility or progress
+  ans(M, sib, 'b1', 5, 'tables', 25); M.settleRewards(sib, 'b1');
+  ok(!sib.rewards.session && !Object.keys(sib.rewards.pending).length && M.rewardBalance(sib) === 0 && kid.rewards.pending[4].completed === 5, 'one profile\'s eligibility and progress never transfer to another');
+
+  // reload during an eligible Mixed All session keeps it eligible and settles it on load
+  ({ S: M, mem: mm } = freshStore());
+  const e = M.addProfile('Eli', '🐯').profile;
+  ans(M, e, 'e1', 2, 'all', 20); // page closed before the game ends
+  const eAfter = freshStore(mm).S.getProfiles()[0];
+  ok(eAfter.rewards.earned > 0 && !eAfter.rewards.session, 'reload during an eligible Mixed All session settles it on the next load');
+  // an ineligible session cannot become eligible after reload, restart or settlement
+  ({ S: M, mem: mm } = freshStore());
+  const f = M.addProfile('Fay', '🦄').profile;
+  ans(M, f, 'f1', 2, 'fractions', 20);
+  ok(!f.rewards.session, 'an individual-topic session is never stored, so there is nothing to reload');
+  const saved = JSON.parse(mm['mathQuizBattle.v1']);
+  saved.profiles[0].rewards.session = { id: 'forced', grade: 2, topic: 'fractions', completed: 20, correct: 20 };
+  saved.profiles[0].rewards.pending = { 2: { completed: 3, correct: 3 } };
+  const forced = freshStore({ 'mathQuizBattle.v1': JSON.stringify(saved) }).S.getProfiles()[0];
+  ok(!forced.rewards.session && forced.rewards.earned === 0 && forced.rewards.pending[2].completed === 3, 'a stored session with an individual topic is dropped on load and pays nothing (verified Mixed All progress is kept)');
+  const { S: M3 } = freshStore({ 'mathQuizBattle.v1': JSON.stringify(saved) });
+  const f3 = M3.getProfiles()[0];
+  f3.rewards.session = { id: 'late', grade: 2, topic: 'fractions', completed: 20, correct: 20 }; // forced into memory
+  ok(M3.settleRewards(f3, 'late').settled === false && f3.rewards.earned === 0 && !f3.rewards.session, 'end-game settlement cannot pay an ineligible session');
+  f3.rewards.session = { id: 'late2', grade: 2, completed: 20, correct: 20 }; // no topic at all
+  ok(M3.settleRewards(f3, 'late2').settled === false && f3.rewards.earned === 0, 'a session without verifiable Mixed All eligibility is never paid');
+
+  // migration of banks saved before this rule: progress and session cleared, minutes and history kept
+  const old = { app: 'mathQuizBattle', schema: 2, settings: {}, profiles: [{ id: 'old1', name: 'Old', avatar: '🐼',
+    rewards: { earned: 40, redeemed: 12, pending: { 2: { completed: 15, correct: 15 }, 3: { completed: 19, correct: 19 } },
+      session: { id: 'oldS', grade: 3, completed: 30, correct: 30 }, earnTx: [{ t: 1, grade: 3, completed: 20, correct: 20, minutes: 3 }], redeemTx: [{ t: 2, minutes: 12 }],
+      adjustTx: [{ t: 3, minutes: 5, before: 0, after: 5, source: 'manual' }], settled: ['x1'] } }] };
+  const mig = freshStore({ 'mathQuizBattle.v1': JSON.stringify(old) });
+  const mp = mig.S.getProfiles()[0];
+  ok(mp.rewards.earned === 40 && mp.rewards.redeemed === 12 && mig.S.rewardBalance(mp) === 28 && mp.rewards.earnTx.length === 1 && mp.rewards.redeemTx.length === 1 && mp.rewards.adjustTx.length === 1 && mp.rewards.settled.includes('x1'), 'migration keeps earned and redeemed minutes, transaction history, adjustments and settled ids');
+  ok(!Object.keys(mp.rewards.pending).length && !mp.rewards.session, 'migration clears legacy pending progress and any unfinished legacy session (nothing is paid out)');
+  ok(mig.S.rewardProgress(mp).length === 0, 'the progress display is empty after migration');
+  ans(mig.S, mp, 'n1', 3, 'all', 5); mig.S.settleRewards(mp, 'n1');
+  const mp2 = freshStore(mig.mem).S.getProfiles()[0];
+  ok(mp2.rewards.pending[3].completed === 5 && mp2.rewards.earned === 40, 'new Mixed All progress is saved and survives a reload after migration');
+  // Backup/import of an old-format backup is compatible
+  const imp = M3.parseBackup(JSON.stringify(old));
+  ok(imp.profiles && imp.profiles[0].rewards.earned === 40 && !Object.keys(imp.profiles[0].rewards.pending).length && !imp.profiles[0].rewards.session, 'importing an old backup keeps its minutes and clears its unverifiable progress');
+  const rt = M3.parseBackup(M3.exportText());
+  ok(rt.profiles[0].rewards.rule === 2, 'a new backup carries the rule marker and round-trips');
+
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll store checks passed');

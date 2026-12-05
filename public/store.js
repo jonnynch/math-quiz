@@ -135,6 +135,11 @@
   }
 
   const isRewardGrade = (g) => Number.isInteger(g) && g >= 1 && g <= 6;
+  // Screen time is earned ONLY by Mixed All Questions (the canonical topic value 'all') in Grade 1-6.
+  // REWARD_RULE marks banks whose pending progress is known to be Mixed All only (see cleanRewards).
+  const REWARD_TOPIC = 'all';
+  const REWARD_RULE = 2;
+  const isRewardEligible = (grade, topic) => isRewardGrade(grade) && topic === REWARD_TOPIC;
   // School grade = the child's real grade at school (1-6), kept apart from the game difficulty they pick.
   // null means "not set yet" (existing profiles, new profiles). Practising a game grade below the school grade
   // earns half the screen time. A school grade that is not set yet is treated as Grade 1, so nothing is reduced
@@ -166,7 +171,10 @@
     const r = raw && typeof raw === 'object' ? raw : {};
     const earned = whole(r.earned);
     const pending = {};
-    const rawPending = r.pending && typeof r.pending === 'object' ? r.pending : {};
+    // Banks saved before the Mixed All rule have no rule marker: their per-grade progress never recorded the topic,
+    // so it cannot be told apart from individual-topic progress and is cleared (earned/redeemed/history are kept).
+    const verified = r.rule === REWARD_RULE;
+    const rawPending = verified && r.pending && typeof r.pending === 'object' ? r.pending : {};
     for (let g = 1; g <= 6; g++) {
       const p = rawPending[g];
       const completed = p && typeof p === 'object' ? whole(p.completed) : 0;
@@ -174,16 +182,18 @@
     }
     const s = r.session;
     let session = null;
-    if (s && typeof s === 'object' && isRewardGrade(s.grade) && whole(s.completed)) {
+    if (verified && s && typeof s === 'object' && isRewardEligible(s.grade, s.topic) && whole(s.completed)) {
       session = {
         id: String(s.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30),
         grade: s.grade,
+        topic: REWARD_TOPIC,
         completed: whole(s.completed),
         correct: Math.min(whole(s.correct), whole(s.completed))
       };
     }
     const list = (v) => (Array.isArray(v) ? v.slice(0, MAX_REWARD_TX) : []);
     return {
+      rule: REWARD_RULE,
       earned,
       redeemed: whole(r.redeemed),
       pending,
@@ -421,7 +431,7 @@
     const r = profile.rewards;
     const s = r.session;
     r.session = null;
-    if (!s) return null;
+    if (!s || !isRewardEligible(s.grade, s.topic)) return null; // an ineligible session is dropped, never folded
     const p = r.pending[s.grade] || (r.pending[s.grade] = { completed: 0, correct: 0 });
     p.completed += s.completed;
     p.correct += s.correct;
@@ -493,7 +503,7 @@
     },
 
     // ---------- screen-time bank ----------
-    REWARD_DEFAULTS, REWARD_TIER_MINS, isRewardGrade, calcReward, schoolMult, rewardBalance, rewardPercent,
+    REWARD_DEFAULTS, REWARD_TIER_MINS, REWARD_TOPIC, isRewardGrade, isRewardEligible, calcReward, schoolMult, rewardBalance, rewardPercent,
     getRewardConfig: () => data.settings.rewards,
     // Parent-only: needs a successful parent verification (see parent.js). Checked here, not just in the UI.
     setRewardConfig(changes) {
@@ -519,13 +529,14 @@
     // straight away, so it survives a refresh or a closed page. Returns false when the answer is not counted, else
     // { counted: true, saved }. If the browser cannot save, the change is rolled back (so memory matches storage and a
     // repeated call cannot count the same answer twice) and saved: false is returned for the caller to report.
-    rewardAnswer(profile, sessionId, grade, correct) {
-      if (!profile || !profile.rewards || !sessionId || !isRewardGrade(grade)) return false;
+    // topic must be the canonical Mixed All value; anything else (or a missing topic) is never counted.
+    rewardAnswer(profile, sessionId, grade, correct, topic) {
+      if (!profile || !profile.rewards || !sessionId || !isRewardEligible(grade, topic)) return false;
       const r = profile.rewards;
       if (r.settled.includes(sessionId)) return false;
       const before = JSON.stringify(r);
       if (r.session && (r.session.id !== sessionId || r.session.grade !== grade)) closeStaleSession(profile);
-      if (!r.session) r.session = { id: sessionId, grade, completed: 0, correct: 0 };
+      if (!r.session) r.session = { id: sessionId, grade, topic: REWARD_TOPIC, completed: 0, correct: 0 };
       r.session.completed += 1;
       if (correct) r.session.correct += 1;
       const saved = save();
@@ -543,6 +554,7 @@
     settleRewards(profile, sessionId) {
       const r = profile && profile.rewards;
       if (!r || r.settled.includes(sessionId) || !r.session || r.session.id !== sessionId) return { settled: false, saved: true };
+      if (!isRewardEligible(r.session.grade, r.session.topic)) { r.session = null; save(); return { settled: false, saved: true }; }
       const before = JSON.stringify(r);
       const grade = r.session.grade;
       r.settled.unshift(sessionId);
