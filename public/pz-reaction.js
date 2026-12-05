@@ -97,6 +97,14 @@
       });
     }
 
+    // The GO frame touches only what changes between WAIT and GO (phase, banner, side labels); names, dots, bests and
+    // times were already painted for WAIT, so a full repaint here would only delay the frame that shows GO.
+    function showGo() {
+      game.dataset.phase = 'go';
+      banner.textContent = 'GO!';
+      view.forEach(v => { v.label.textContent = 'TAP!'; });
+    }
+
     function paintBlocked(problem) {
       let note = game.querySelector('.pz-block-note');
       if (!note) { note = el('p', 'setting-help error pz-block-note'); note.setAttribute('role', 'alert'); game.append(note); }
@@ -153,7 +161,7 @@
           if (!alive || phase !== 'waiting' || mine !== round) return;   // cancelled, destroyed or from an older round
           phase = 'go';
           goAt = sameOrigin(ts, 1000) ? ts : now();
-          paint('GO!', ['TAP!', 'TAP!']);
+          showGo();
         });
       }, delay);
     }

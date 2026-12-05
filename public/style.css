@@ -679,7 +679,7 @@ body.pz-stage .app { padding-top: max(10px, env(safe-area-inset-top)); }
 .pz-side.blue { background: var(--blue-light); border-color: var(--blue-line); }
 .pz-side.orange { --pc: var(--orange); background: var(--orange-light); border-color: var(--orange-line); }
 .pz-reaction[data-phase="waiting"] .pz-side { background: var(--bad-bg); border-color: var(--bad-line); border-style: dashed; }
-.pz-reaction[data-phase="go"] .pz-side { background: var(--ok-bg); border-color: var(--ok-line); animation: pz-pulse .5s ease-in-out infinite alternate; }
+.pz-reaction[data-phase="go"] .pz-side { background: var(--ok-bg); border-color: var(--ok-line); transition: none; animation: pz-pulse .5s ease-in-out infinite alternate; }   /* GO shows at once, no fade */
 .pz-side.ready::after { content: '✓'; font-size: 2rem; }
 .pz-side.winner { box-shadow: inset 0 14px 0 var(--pc), 0 0 0 6px var(--ok-line); }
 .pz-side-name { font-size: 1.1rem; font-weight: 900; }

@@ -41,6 +41,23 @@ const toGo=async(t,ts)=>{await sleep(25); flush(ts);};  // wait timer fires, the
   ok(t.time(0).startsWith('250 ms'),'GO reference is the frame timestamp (4990), not the time the timer fired (5000): 250 ms, not 240');
   t.g.destroy(); t.host.remove();
 
+  // ---- the GO frame does the minimum DOM work
+  T=5000; t=await setup(); await sleep(25);
+  const seen=new Set(); const obs=new w.MutationObserver(()=>{}); obs.observe(t.host,{subtree:true,childList:true,characterData:true,attributes:true});
+  flush(4990);
+  obs.takeRecords().forEach(r=>seen.add(r.target.nodeType===3?r.target.parentNode:r.target));
+  obs.disconnect();
+  const allowed=new Set([t.host.querySelector('.pz-reaction'),t.host.querySelector('.pz-banner'),...t.host.querySelectorAll('.pz-side-label')]);
+  ok(t.phase()==='go'&&t.banner()==='GO!'&&[...t.S].every(s=>s.querySelector('.pz-side-label').textContent==='TAP!'),'GO frame: phase, banner and both TAP! labels are set');
+  ok(seen.size>0&&[...seen].every(n=>allowed.has(n)),'GO frame: only the phase, banner and side labels are touched (no repaint of names, dots, bests or times)');
+  t.g.destroy(); t.host.remove();
+
+  // ---- CSS guards: GO appears instantly and touch handling stays direct
+  const css=fs.readFileSync(dir+'style.css','utf8');
+  const rule=sel=>{const m=css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*\\{([^}]*)\\}'));return m?m[1]:'';};
+  ok(/transition:\s*none/.test(rule('.pz-reaction[data-phase="go"] .pz-side')),'CSS: the side background does not fade in when GO starts');
+  ok(/touch-action:\s*none/.test(rule('.pz-side')),'CSS: .pz-side keeps touch-action: none');
+
   // ---- incompatible frame timestamps fall back to now()
   for(const [label,ts] of [['epoch-style',1.7e12],['NaN',NaN],['undefined',undefined],['negative',-5],['in the future',T+500],['stale',T-5000]]){
     T=5000; t=await setup(); await toGo(t,ts);
