@@ -65,7 +65,7 @@
     }
     select.innerHTML = '';
     list.forEach(p => {
-      const option = el('option', '', `${p.avatar || ''} ${p.name}`.trim());   // textContent only: names are user-typed
+      const option = el('option', '', `${Store.profileIcon(p)} ${p.name}`.trim());   // textContent only: names are user-typed
       option.value = p.id;
       select.append(option);
     });
@@ -115,7 +115,7 @@
 
     box.append(el('div', 'pz-icon big', game.icon), el('h3', '', game.title),
       el('p', 'pz-cost-line', 'Minutes are used while you play: each minute (or part of a minute) counts as 1 min.'),
-      el('p', 'pz-balance-line', profile ? `${profile.avatar || ''} ${profile.name} has ${mins(balance)}.` : 'Choose a profile first.'));
+      el('p', 'pz-balance-line', profile ? `${Store.profileIcon(profile)} ${profile.name} has ${mins(balance)}.` : 'Choose a profile first.'));
     if (!enough) {
       box.append(el('p', 'setting-help error', profile
         ? NO_MINUTES

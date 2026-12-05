@@ -134,7 +134,7 @@
     }
 
     return {
-      name: String(p.name || ''), avatar: String(p.avatar || ''), state, notes,
+      name: String(p.name || ''), avatar: String(p.icon && Array.isArray(p.stickers) && p.stickers.includes(p.icon) ? p.icon : (p.avatar || '')), state, notes,
       totals: { games, answers, correct, accuracy: percent(correct, answers) },
       saved: { games: detailed, missing: Math.max(0, games - detailed) },
       time, byLevel, byTopic, byDay: days, trend: trendOf(history), recent

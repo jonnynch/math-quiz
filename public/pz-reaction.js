@@ -90,7 +90,7 @@
         v.dots.textContent = Array.from({ length: target }, (_, k) => (k < wins[i] ? '●' : '○')).join(' ');
         v.time.textContent = falseStart[i] ? '✗ False start' : (times[i] != null ? `${Math.round(times[i])} ms${newBest[i] ? ' 🎉 New personal best!' : ''}` : '');
         v.side.classList.toggle('pb', !!newBest[i] && times[i] != null);
-        v.name.textContent = chosen[i] ? `Player ${i + 1} · ${chosen[i].avatar || ''} ${chosen[i].name}`.replace('  ', ' ') : `Player ${i + 1}${ctx ? ' · Guest' : ''}`;
+        v.name.textContent = chosen[i] ? `Player ${i + 1} · ${(root.MQStore && root.MQStore.profileIcon ? root.MQStore.profileIcon(chosen[i]) : chosen[i].avatar) || ''} ${chosen[i].name}`.replace('  ', ' ') : `Player ${i + 1}${ctx ? ' · Guest' : ''}`;
         v.best.textContent = chosen[i] ? `Best: ${chosen[i].playzone.reactionBest === null ? '—' : `${chosen[i].playzone.reactionBest} ms`}` : '';
         v.side.classList.toggle('winner', winner === i && (phase === 'decided' || phase === 'roundover' || phase === 'matchover'));
         v.side.classList.toggle('ready', ready[i] && phase === 'ready');
@@ -196,7 +196,7 @@
         const guest = el('option', '', 'Guest (no record)');
         guest.value = '';
         select.append(guest);
-        ctx.profiles().forEach(p => { const o = el('option', '', `${p.avatar || ''} ${p.name}`.trim()); o.value = p.id; select.append(o); });
+        ctx.profiles().forEach(p => { const o = el('option', '', `${(root.MQStore && root.MQStore.profileIcon ? root.MQStore.profileIcon(p) : p.avatar) || ''} ${p.name}`.trim()); o.value = p.id; select.append(o); });
         select.value = chosen[i] ? chosen[i].id : '';
         select.addEventListener('change', () => {
           chosen[i] = ctx.profiles().find(p => p.id === select.value) || null;

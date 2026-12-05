@@ -250,6 +250,10 @@ body.modal-open { overflow: hidden; }
 .avatar-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 .avatar-button { width: 46px; height: 46px; border-radius: 12px; border: 2px solid var(--line); background: white; font-size: 1.5rem; line-height: 1; padding: 0; }
 .avatar-button.selected { border-color: var(--blue); background: var(--blue-light); }
+.icon-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; margin-bottom: 6px; max-height: 260px; overflow-y: auto; }
+.icon-button { min-width: 56px; min-height: 56px; border-radius: 14px; border: 2px solid var(--line); background: white; font-size: 1.9rem; line-height: 1; padding: 0; touch-action: manipulation; }
+.icon-button.selected { border-color: var(--blue); background: var(--blue-light); box-shadow: 0 2px 8px #15254a12; }
+.icon-section { margin-bottom: 12px; }
 .profile-form .primary-button { margin-top: 10px; }
 .update-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-ink); font-weight: 700; }
 .update-banner.hidden, body.playing .update-banner { display: none; }

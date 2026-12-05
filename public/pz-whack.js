@@ -156,7 +156,7 @@
         const guest = el('option', '', 'Guest (no record)');
         guest.value = '';
         select.append(guest);
-        ctx.profiles().forEach(p => { const o = el('option', '', `${p.avatar || ''} ${p.name}`.trim()); o.value = p.id; select.append(o); });
+        ctx.profiles().forEach(p => { const o = el('option', '', `${(root.MQStore && root.MQStore.profileIcon ? root.MQStore.profileIcon(p) : p.avatar) || ''} ${p.name}`.trim()); o.value = p.id; select.append(o); });
         select.value = player ? player.id : '';
         select.addEventListener('change', () => { player = ctx.profiles().find(p => p.id === select.value) || null; });
         intro.append(select);

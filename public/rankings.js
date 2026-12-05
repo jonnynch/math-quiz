@@ -15,6 +15,8 @@
     { id: 'whack', title: 'Whack-a-Mole', icon: '🔨', metric: 'Best score', order: 'desc', format: (v) => `${v}`, value: (p) => positive(p.trophies && p.trophies.whack && p.trophies.whack.score) },
     { id: 'reaction', title: 'Reaction Battle', icon: '⚡', metric: 'Fastest time', order: 'asc', format: (v) => `${v} ms`, value: (p) => positive(p.playzone && p.playzone.reactionBest) }
   ];
+  // Chosen sticker icon while it is still in the profile's collection, else the default avatar (same rule as Store.profileIcon).
+  const iconOf = (p) => (p.icon && Array.isArray(p.stickers) && p.stickers.includes(p.icon) ? p.icon : (p.avatar || ''));
   const board = (id) => BOARDS.find(b => b.id === id) || null;
 
   // Rows for one board: best first. Players with the same result share a rank (1, 1, 3) and are listed by name, then id,
@@ -22,7 +24,7 @@
   function standings(profiles, id) {
     const b = board(id);
     if (!b) return [];
-    const rows = (profiles || []).filter(p => p && p.id).map(p => ({ id: p.id, name: p.name, avatar: p.avatar || '', value: b.value(p) })).filter(r => r.value !== null);
+    const rows = (profiles || []).filter(p => p && p.id).map(p => ({ id: p.id, name: p.name, avatar: iconOf(p), value: b.value(p) })).filter(r => r.value !== null);
     const better = (x, y) => (b.order === 'asc' ? x - y : y - x);
     rows.sort((a, c) => better(a.value, c.value) || String(a.name).localeCompare(String(c.name)) || (a.id < c.id ? -1 : 1));
     rows.forEach((r, i) => { r.rank = i > 0 && rows[i - 1].value === r.value ? rows[i - 1].rank : i + 1; });

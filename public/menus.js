@@ -34,7 +34,7 @@
         Store.getProfiles().forEach(p => {
           const option = document.createElement('option');
           option.value = p.id;
-          option.textContent = `${p.avatar} ${p.name}`;
+          option.textContent = `${Store.profileIcon(p)} ${p.name}`;
           select.append(option);
         });
         select.value = Store.getProfile(keep) ? keep : '';
@@ -145,7 +145,7 @@
   function profileCard(profile) {
     const card = element('article', 'profile-card');
     const head = element('div', 'profile-head');
-    head.append(element('span', 'profile-avatar', profile.avatar));
+    head.append(element('span', 'profile-avatar', Store.profileIcon(profile)));
     const title = element('div', 'profile-title');
     title.append(element('strong', '', profile.name));
     const t = profile.totals;
@@ -225,6 +225,38 @@
     return box;
   }
 
+  // Profile icon: the default avatar plus every sticker the profile has collected. Locked stickers are not offered, and
+  // the Store refuses them anyway. Choosing never changes the sticker collection.
+  function iconSection(profile) {
+    const box = element('div', 'icon-section');
+    box.append(element('p', 'detail-title', 'Profile icon'));
+    const msg = element('p', 'setting-help', 'Pick your default icon or any sticker you have collected.');
+    const choose = (icon) => {
+      const result = Store.setProfileIcon(profile, icon);
+      if (result.error) { msg.textContent = result.error; msg.className = 'setting-help error'; return; }
+      api.refreshProfileSelects();
+      renderProfiles();
+    };
+    const grid = element('div', 'icon-picker');
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', 'Profile icon');
+    const add = (icon, label, isDefault) => {
+      const custom = !!profile.icon && profile.stickers.includes(profile.icon);
+      const selected = isDefault ? !custom : custom && profile.icon === icon;
+      const button = element('button', `icon-button${selected ? ' selected' : ''}`, icon);
+      button.type = 'button';
+      button.dataset.icon = isDefault ? '' : icon;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(selected));
+      button.addEventListener('click', () => choose(isDefault ? '' : icon));
+      grid.append(button);
+    };
+    add(profile.avatar, 'Default icon', true);
+    Store.STICKERS.filter(s => profile.stickers.includes(s)).forEach(s => add(s, 'Use this sticker as the profile icon', false));
+    box.append(grid, msg);
+    return box;
+  }
+
   // School grade (the child's real grade, separate from the game difficulty they pick). Changing it is parent-only:
   // the Store refuses without verification, and the parent question appears right here, once per change.
   let stopSchoolGradeTimer = () => {};
@@ -281,6 +313,7 @@
 
     box.append(schoolGradeSection(profile));
 
+    box.append(iconSection(profile));
     box.append(stickerSection(profile));
 
     // Playzone personal bests: the same saved records the games use (profile.playzone), shown for this profile only.
@@ -440,7 +473,7 @@
     Store.getProfiles().forEach(p => {
       const option = document.createElement('option');
       option.value = p.id;
-      option.textContent = `${p.avatar} ${p.name}`;
+      option.textContent = `${Store.profileIcon(p)} ${p.name}`;
       select.append(option);
     });
     if (preferred) select.value = preferred.id;
@@ -532,7 +565,7 @@
     const parsed = Store.parseBackup($('importText').value);
     if (parsed.error) { backupMessage(parsed.error, 'error'); return; }
     pendingImport = parsed;
-    const names = parsed.profiles.map(p => `${p.avatar} ${p.name}`).join(', ');
+    const names = parsed.profiles.map(p => `${Store.profileIcon(p)} ${p.name}`).join(', ');
     $('importSummary').textContent = `Found ${parsed.profiles.length} profile${parsed.profiles.length === 1 ? '' : 's'}: ${names}.` +
       (parsed.skipped ? ` ${parsed.skipped} unusable entr${parsed.skipped === 1 ? 'y was' : 'ies were'} ignored.` : '') +
       ' "Add" keeps your current profiles (same-name profiles are renamed). "Replace" swaps everything for the backup.';
@@ -636,7 +669,7 @@
     const select = $('bankProfile');
     select.innerHTML = '';
     Store.getProfiles().forEach(p => {
-      const option = element('option', '', `${p.avatar} ${p.name}`);
+      const option = element('option', '', `${Store.profileIcon(p)} ${p.name}`);
       option.value = p.id;
       select.append(option);
     });
@@ -1058,7 +1091,7 @@
     const profiles = Store.getProfiles();
     const select = $('reportProfile');
     select.innerHTML = '';
-    profiles.forEach(p => { const o = element('option', '', `${p.avatar} ${p.name}`); o.value = p.id; select.append(o); });
+    profiles.forEach(p => { const o = element('option', '', `${Store.profileIcon(p)} ${p.name}`); o.value = p.id; select.append(o); });
     if (!Store.getProfile(reportId)) reportId = profiles.length ? profiles[0].id : null;
     select.value = reportId || '';
     $('reportProfile').parentNode.classList.toggle('hidden', !profiles.length);

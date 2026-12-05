@@ -64,6 +64,7 @@ article.question-board.{blue|orange}[.solo][.toddler]
 
 ## Rewards (in `game.js`)
 - Streak = consecutive correct questions; wrong tap resets it; in 1 vs 1 a round won by the other player also resets it. Milestones at 3, 5, 10, then every 5 → `awardSticker()` + `launchConfetti()`.
+- **Profile icon**: `profile.icon` is `''` (default avatar) or one of the profile's own `stickers`; `profile.avatar` is never overwritten. `cleanProfile` drops an icon that is not in the cleaned collection (older backups, edited storage); `Store.setProfileIcon(profile, icon)` refuses anything not owned and rolls back if saving fails; `Store.profileIcon(profile)` is the single display rule (chosen icon only while owned, else avatar) used by menus, game/scoreboard names and Playzone. `report.js` and `rankings.js` are DOM-free, so they apply the same one-line rule inline. Additive field: no schema bump, no change to sticker earning. UI: `iconSection` in `menus.js` (56 px tap targets).
 - `awardSticker` prefers stickers not owned (profile stickers + this game's); saves to the profile immediately.
 - `starsFor()` – 3 stars ≥ 90% correct taps, 2 ≥ 70%, else 1; 0 if nothing correct.
 - Confetti is skipped under `prefers-reduced-motion`.

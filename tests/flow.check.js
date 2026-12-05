@@ -367,5 +367,25 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   click($('stopButton'));
   ok(JSON.stringify(bankFor(sibId))===sibBefore,'1 vs 1: the individual-topic player earns nothing and gains no progress');
   w.MQQuestions.buildQuestionBank=realBank;
+
+  // ---- profile icon from earned stickers (UI)
+  const ep=w.MQStore.getProfile(earnerId); ep.stickers=['🐙','🚀']; w.MQStore.save();
+  click($('changeSetupButton')); click($('profilesButton'));
+  const openDetails=()=>{ if(!d.querySelector('.icon-picker')) click([...d.querySelectorAll('.profile-card')].find(c=>c.textContent.includes('Earner')).querySelector('.secondary-button')); };
+  openDetails();
+  const iconBtns=()=>[...d.querySelectorAll('.icon-picker .icon-button')];
+  ok(iconBtns().length===3&&iconBtns().map(b=>b.dataset.icon).join('|')==='|🐙|🚀','the icon picker offers the default plus only the stickers this profile has collected');
+  ok(iconBtns()[0].getAttribute('aria-pressed')==='true','the default icon is selected at first');
+  const stickersBefore=JSON.stringify(ep.stickers);
+  click(iconBtns()[1]); openDetails();
+  ok(ep.icon==='🐙'&&JSON.stringify(ep.stickers)===stickersBefore&&iconBtns()[1].getAttribute('aria-pressed')==='true','tapping a sticker selects it as the icon without changing the collection');
+  ok(d.querySelector('.profile-card .profile-avatar')&&[...d.querySelectorAll('.profile-avatar')].some(e=>e.textContent==='🐙'),'the profile list shows the chosen icon');
+  ok([...$('profile1').options].some(o=>o.value===earnerId&&o.textContent.startsWith('🐙')),'profile selection shows the chosen icon');
+  ok(store().profiles.find(p=>p.id===earnerId).icon==='🐙','the chosen icon is saved');
+  click($('profilesClose'));
+  click($('changeSetupButton')); click(d.querySelector('[data-mode=solo]')); change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'all');
+  click($('startButton')); await sleep(80);
+  ok(d.querySelector('.score-card').textContent.includes('🐙'),'the game scoreboard shows the chosen icon');
+  click($('stopButton'));
   process.exit(process.exitCode||0);
 })().catch(e=>{console.error('ERROR',e);process.exit(1)});

@@ -134,6 +134,9 @@
     return out;
   }
 
+  // The icon to show for a profile: its chosen sticker while that sticker is still in its collection, else the default avatar.
+  // Every screen uses this, so a stale or manipulated value can never display an unowned sticker.
+  const profileIcon = (profile) => (profile ? (typeof profile.icon === 'string' && profile.icon && Array.isArray(profile.stickers) && profile.stickers.includes(profile.icon) ? profile.icon : (profile.avatar || '')) : '');
   const isRewardGrade = (g) => Number.isInteger(g) && g >= 1 && g <= 6;
   // Screen time is earned ONLY by Mixed All Questions (the canonical topic value 'all') in Grade 1-6.
   // REWARD_RULE marks banks whose pending progress is known to be Mixed All only (see cleanRewards).
@@ -268,12 +271,16 @@
     const last = raw.lastSetup && typeof raw.lastSetup === 'object'
       ? { difficulty: String(raw.lastSetup.difficulty || '').slice(0, 20), topic: String(raw.lastSetup.topic || 'all').slice(0, 20) }
       : null;
+    const stickers = [...new Set((Array.isArray(raw.stickers) ? raw.stickers : []).filter(s => STICKERS.includes(s)))];
     return {
       id: String(raw.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30) || newId(),
       name,
       avatar: AVATARS.includes(raw.avatar) ? raw.avatar : AVATARS[0],
+      // Optional custom icon: one of the profile's OWN collected stickers, or '' for the default avatar. Anything else
+      // (missing, not a sticker, not collected, e.g. older or edited data) falls back to the default.
+      icon: typeof raw.icon === 'string' && stickers.includes(raw.icon) ? raw.icon : '',
       created: num(raw.created),
-      stickers: [...new Set((Array.isArray(raw.stickers) ? raw.stickers : []).filter(s => STICKERS.includes(s)))],
+      stickers,
       totals: { games: num(totals.games), correct: num(totals.correct), taps: num(totals.taps), correctTaps: num(totals.correctTaps), bestStreak: num(totals.bestStreak) },
       bests,
       history,
@@ -485,6 +492,20 @@
       data.profiles.push(profile);
       return { profile, saved: save() };
     },
+    // Chooses the profile icon: '' (or null) = the default avatar, otherwise a sticker the profile has collected.
+    // The sticker collection is never changed. A failed save is rolled back and reported.
+    setProfileIcon(profile, icon) {
+      if (!profile || !data.profiles.includes(profile)) return { error: 'Choose a profile first.' };
+      const next = icon === null || icon === undefined || icon === '' ? '' : icon;
+      if (next !== '' && !(typeof next === 'string' && STICKERS.includes(next) && Array.isArray(profile.stickers) && profile.stickers.includes(next))) {
+        return { error: 'That sticker has not been collected yet.' };
+      }
+      const previous = profile.icon || '';
+      profile.icon = next;
+      const saved = save();
+      if (!saved) { profile.icon = previous; return { error: 'This browser would not save the icon.', saved: false }; }
+      return { icon: next, saved: true };
+    },
     // Parent-only: sets the child's real school grade (1-6). Like other profile edits, a failed save keeps the change
     // for this session and reports saved: false. Takes effect for batches paid out afterwards.
     setSchoolGrade(profile, grade) {
@@ -503,7 +524,7 @@
     },
 
     // ---------- screen-time bank ----------
-    REWARD_DEFAULTS, REWARD_TIER_MINS, REWARD_TOPIC, isRewardGrade, isRewardEligible, calcReward, schoolMult, rewardBalance, rewardPercent,
+    REWARD_DEFAULTS, REWARD_TIER_MINS, REWARD_TOPIC, profileIcon, isRewardGrade, isRewardEligible, calcReward, schoolMult, rewardBalance, rewardPercent,
     getRewardConfig: () => data.settings.rewards,
     // Parent-only: needs a successful parent verification (see parent.js). Checked here, not just in the UI.
     setRewardConfig(changes) {
