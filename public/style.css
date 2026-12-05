@@ -250,10 +250,13 @@ body.modal-open { overflow: hidden; }
 .avatar-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 .avatar-button { width: 46px; height: 46px; border-radius: 12px; border: 2px solid var(--line); background: white; font-size: 1.5rem; line-height: 1; padding: 0; }
 .avatar-button.selected { border-color: var(--blue); background: var(--blue-light); }
-.icon-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; margin-bottom: 6px; max-height: 260px; overflow-y: auto; }
-.icon-button { min-width: 56px; min-height: 56px; border-radius: 14px; border: 2px solid var(--line); background: white; font-size: 1.9rem; line-height: 1; padding: 0; touch-action: manipulation; }
-.icon-button.selected { border-color: var(--blue); background: var(--blue-light); box-shadow: 0 2px 8px #15254a12; }
-.icon-section { margin-bottom: 12px; }
+.icon-mode-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.icon-mode-bar .secondary-button { min-height: 48px; }
+.icon-mode-bar .selected { border-color: var(--blue); background: var(--blue-light); }
+.sticker-book.icon-mode { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
+.sticker-book.icon-mode .sticker { min-height: 56px; }
+button.sticker.selectable { font: inherit; font-size: 1.7rem; padding: 0; cursor: pointer; touch-action: manipulation; }
+button.sticker.selectable.is-icon { border: 3px solid var(--blue); background: var(--blue-light); box-shadow: 0 0 0 2px #fff, 0 2px 8px #15254a30; }
 .profile-form .primary-button { margin-top: 10px; }
 .update-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-ink); font-weight: 700; }
 .update-banner.hidden, body.playing .update-banner { display: none; }

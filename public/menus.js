@@ -181,6 +181,7 @@
   // Sticker book: overall progress, one tab per category (collected / total), and only the selected category's stickers.
   // Counts are calculated from Store.STICKER_CATEGORIES and the profile's saved stickers; selecting a tab changes nothing saved.
   const stickerTab = {};   // profile id -> selected category id (kept while the page is open)
+  const iconMode = {};     // profile id -> true while choosing the profile icon from the sticker book (kept while the page is open)
 
   function stickerSection(profile) {
     const box = element('div', 'sticker-section');
@@ -193,6 +194,33 @@
       const progress = element('p', 'detail-title sticker-progress', `${total} / ${Store.STICKERS.length} stickers collected`);
       progress.dataset.stickerProgress = '';
       box.append(progress);
+
+      // Icon mode reuses this same sticker book: collected stickers become tappable, everything else is unchanged.
+      const picking = !!iconMode[profile.id];
+      const custom = !!profile.icon && owned.has(profile.icon);
+      const bar = element('div', 'icon-mode-bar');
+      const toggle = element('button', `secondary-button small icon-mode-toggle${picking ? ' selected' : ''}`, picking ? 'Done' : 'Choose profile icon');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-pressed', String(picking));
+      toggle.addEventListener('click', () => { iconMode[profile.id] = !picking; draw(false); });
+      bar.append(toggle);
+      if (picking) {
+        const reset = element('button', `secondary-button small icon-default${custom ? '' : ' selected'}`, `Default icon ${profile.avatar}`);
+        reset.type = 'button';
+        reset.dataset.icon = '';
+        reset.setAttribute('aria-pressed', String(!custom));
+        reset.addEventListener('click', () => chooseIcon(''));
+        bar.append(reset);
+      }
+      box.append(bar);
+      const note = element('p', 'setting-help icon-mode-note', picking ? 'Tap a collected sticker to use it as your icon. Stickers you have not collected yet cannot be chosen.' : '');
+      if (picking) box.append(note);
+      const chooseIcon = (icon) => {
+        const result = Store.setProfileIcon(profile, icon);
+        if (result.error) { note.textContent = result.error; note.className = 'setting-help error icon-mode-note'; return; }
+        api.refreshProfileSelects();
+        renderProfiles();
+      };
 
       const tabs = element('div', 'sticker-tabs');
       tabs.setAttribute('role', 'tablist');
@@ -212,8 +240,20 @@
 
       const book = element('div', 'sticker-book');
       book.setAttribute('role', 'tabpanel');
+      if (picking) book.classList.add('icon-mode');
       selected.category.stickers.forEach(sticker => {
         const has = owned.has(sticker);
+        if (picking && has) {
+          const isIcon = custom && profile.icon === sticker;
+          const item = element('button', `sticker selectable${isIcon ? ' is-icon' : ''}`, sticker);
+          item.type = 'button';
+          item.dataset.sticker = sticker;
+          item.setAttribute('aria-pressed', String(isIcon));
+          item.setAttribute('aria-label', isIcon ? 'Current profile icon' : 'Use this sticker as the profile icon');
+          item.addEventListener('click', () => chooseIcon(sticker));
+          book.append(item);
+          return;
+        }
         const item = element('span', `sticker${has ? '' : ' locked'}`, sticker);
         item.setAttribute('aria-label', has ? 'Collected sticker' : 'Sticker not collected yet');
         book.append(item);
@@ -222,38 +262,6 @@
       if (focusTab) box.querySelector('.sticker-tab.selected').focus();
     };
     draw(false);
-    return box;
-  }
-
-  // Profile icon: the default avatar plus every sticker the profile has collected. Locked stickers are not offered, and
-  // the Store refuses them anyway. Choosing never changes the sticker collection.
-  function iconSection(profile) {
-    const box = element('div', 'icon-section');
-    box.append(element('p', 'detail-title', 'Profile icon'));
-    const msg = element('p', 'setting-help', 'Pick your default icon or any sticker you have collected.');
-    const choose = (icon) => {
-      const result = Store.setProfileIcon(profile, icon);
-      if (result.error) { msg.textContent = result.error; msg.className = 'setting-help error'; return; }
-      api.refreshProfileSelects();
-      renderProfiles();
-    };
-    const grid = element('div', 'icon-picker');
-    grid.setAttribute('role', 'group');
-    grid.setAttribute('aria-label', 'Profile icon');
-    const add = (icon, label, isDefault) => {
-      const custom = !!profile.icon && profile.stickers.includes(profile.icon);
-      const selected = isDefault ? !custom : custom && profile.icon === icon;
-      const button = element('button', `icon-button${selected ? ' selected' : ''}`, icon);
-      button.type = 'button';
-      button.dataset.icon = isDefault ? '' : icon;
-      button.setAttribute('aria-label', label);
-      button.setAttribute('aria-pressed', String(selected));
-      button.addEventListener('click', () => choose(isDefault ? '' : icon));
-      grid.append(button);
-    };
-    add(profile.avatar, 'Default icon', true);
-    Store.STICKERS.filter(s => profile.stickers.includes(s)).forEach(s => add(s, 'Use this sticker as the profile icon', false));
-    box.append(grid, msg);
     return box;
   }
 
@@ -313,7 +321,6 @@
 
     box.append(schoolGradeSection(profile));
 
-    box.append(iconSection(profile));
     box.append(stickerSection(profile));
 
     // Playzone personal bests: the same saved records the games use (profile.playzone), shown for this profile only.

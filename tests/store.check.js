@@ -806,6 +806,17 @@ Parent.lock();
   ok(I.parseBackup(JSON.stringify(oldBackup)).profiles[0].icon === '', 'an imported icon whose sticker is unavailable falls back to the default');
   const legacyBackup = JSON.parse(text); delete legacyBackup.profiles[0].icon; delete legacyBackup.profiles[1].icon;
   ok(I.parseBackup(JSON.stringify(legacyBackup)).profiles.every(p => p.icon === '' && p.avatar), 'a backup made before this feature imports with default icons');
+  // selection across categories, locked stickers and replacement use the existing category data (own store so reloads are exact)
+  {
+    const { S: C, mem: cm } = freshStore();
+    const cats = C.STICKER_CATEGORIES;
+    const cp = C.addProfile('Cat', '🐸').profile;
+    const own = cats.map(c => c.stickers[0]); cp.stickers = own; C.save();
+    ok(cats.length > 1 && own.every(st => C.setProfileIcon(cp, st).icon === st && C.profileIcon(cp) === st), 'a collected sticker from every category can be chosen');
+    ok(C.setProfileIcon(cp, cats[1].stickers[1]).error && cp.icon === own[own.length - 1], 'a locked sticker from a category is refused and the previous icon stays');
+    ok(C.setProfileIcon(cp, own[0]).icon === own[0] && C.setProfileIcon(cp, own[1]).icon === own[1] && cp.icon === own[1] && JSON.stringify(cp.stickers) === JSON.stringify(own), 'changing the icon replaces the previous one and never touches the collection');
+    ok(freshStore(cm).S.getProfiles()[0].icon === own[1], 'the replaced icon persists after reload');
+  }
   // save failure is rolled back
   globalThis.__fail = true;
   const failedPick = I.setProfileIcon(mia, '🐙');
