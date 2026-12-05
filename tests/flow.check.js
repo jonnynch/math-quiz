@@ -277,7 +277,11 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   click($('profilesButton')); $('profileName').value='Earner'; click($('addProfileButton')); click($('profilesClose'));
   const earnerId=store().profiles.find(p=>p.name==='Earner').id;
   const bankOf=()=>w.MQStore.getProfile(earnerId).rewards;
-  change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'tables');
+  // Mixed All draws from every topic; for this test it uses the (solvable) tables bank so answers can be derived, while the
+  // topic value stays 'all'. Individual topics below use their real banks.
+  const realBank=w.MQQuestions.buildQuestionBank;
+  w.MQQuestions.buildQuestionBank=(lv,topic,n)=>realBank(lv,topic==='all'?'tables':topic,n);
+  change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'all');
   click($('startButton')); await sleep(80);
   tap(wrongBtn()); tap(answerBtn()); await sleep(900); tap(answerBtn()); // wrong then retry, then a right answer
   click($('stopButton'));
@@ -328,5 +332,60 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   click($('changeSetupButton')); change($('profile1'),''); click($('startButton')); await sleep(80);
   tap(answerBtn()); click($('stopButton'));
   ok(bankOf().earned===18&&!Object.keys(bankOf().pending).length&&!bankOf().session,'guests do not earn screen time');
+
+  // ---- Mixed All only: individual topics never earn, never touch pending progress, and modes are independent
+  const sibId=(()=>{click($('profilesButton')); $('profileName').value='Sib'; click($('addProfileButton')); click($('profilesClose')); return store().profiles.find(p=>p.name==='Sib').id;})();
+  const bankFor=id=>w.MQStore.getProfile(id).rewards;
+  const playOne=async(open)=>{open(); click($('startButton')); await sleep(80); tap(answerBtn()); await sleep(900); tap(answerBtn()); click($('stopButton'));};
+  // Earner leaves 1 Mixed All answer pending (minBatch is 2), then plays an individual topic.
+  await playOne(()=>{click($('changeSetupButton')); click(d.querySelector('[data-mode=solo]')); change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'all');});
+  ok(bankFor(earnerId).earned===18&&bankFor(earnerId).pending[3]&&bankFor(earnerId).pending[3].completed===2,'Mixed All progress keeps accumulating for a saved profile across games');
+  const snap=JSON.stringify(bankFor(earnerId));
+  await playOne(()=>{click($('changeSetupButton')); change($('topic1'),'tables');});
+  ok(JSON.stringify(bankFor(earnerId))===snap&&!bankFor(earnerId).session,'an individual topic changes nothing in the reward bank (no pending, session or minutes)');
+  ok(!$('finalScores').textContent.includes('Screen time'),'an individual topic shows no screen-time summary');
+  click($('changeSetupButton')); change($('difficulty1'),'age5'); click($('startButton')); await sleep(80); tap(btns()[0]); await sleep(50); click($('stopButton'));
+  ok(JSON.stringify(bankFor(earnerId))===snap,'age levels change nothing in the reward bank');
+  // 1 vs 1: saved profile + guest, Mixed All for both; only the saved profile earns.
+  click($('changeSetupButton')); click(d.querySelector('[data-mode=versus]'));
+  change($('profile1'),earnerId); change($('profile2'),''); // choosing a profile restores its last level, so set the level after
+  change($('difficulty1'),'grade3'); change($('topic1'),'all'); change($('difficulty2'),'grade3'); change($('topic2'),'all');
+  const before1=store().profiles.length;
+  click($('startButton')); await sleep(80);
+  tap(answerBtn(0)); tap(answerBtn(1)); await sleep(50);
+  ok(bankFor(earnerId).session&&bankFor(earnerId).session.topic==='all','1 vs 1: the saved profile has a Mixed All reward session');
+  click($('stopButton'));
+  ok(bankFor(earnerId).pending[3].completed===3&&bankFor(earnerId).earned===18&&store().profiles.length===before1,'1 vs 1 with a guest: only the saved profile settles (Mixed All progress 2 -> 3), the guest earns nothing');
+  // 1 vs 1: two saved profiles, independent eligibility (Mixed All vs individual topic).
+  click($('changeSetupButton')); click(d.querySelector('[data-mode=versus]'));
+  change($('profile1'),earnerId); change($('profile2'),sibId);
+  change($('difficulty1'),'grade3'); change($('difficulty2'),'grade3'); change($('topic1'),'all'); change($('topic2'),'tables');
+  const sibBefore=JSON.stringify(bankFor(sibId));
+  click($('startButton')); await sleep(80);
+  tap(answerBtn(0)); tap(answerBtn(1)); await sleep(50);
+  ok(!!bankFor(earnerId).session&&!bankFor(sibId).session,'1 vs 1: Mixed All player has a session, the individual-topic player does not');
+  click($('stopButton'));
+  ok(JSON.stringify(bankFor(sibId))===sibBefore,'1 vs 1: the individual-topic player earns nothing and gains no progress');
+  w.MQQuestions.buildQuestionBank=realBank;
+
+  // ---- profile icon from earned stickers (UI)
+  const ep=w.MQStore.getProfile(earnerId); ep.stickers=['🐙','🚀']; w.MQStore.save();
+  click($('changeSetupButton')); click($('profilesButton'));
+  const openDetails=()=>{ if(!d.querySelector('.icon-picker')) click([...d.querySelectorAll('.profile-card')].find(c=>c.textContent.includes('Earner')).querySelector('.secondary-button')); };
+  openDetails();
+  const iconBtns=()=>[...d.querySelectorAll('.icon-picker .icon-button')];
+  ok(iconBtns().length===3&&iconBtns().map(b=>b.dataset.icon).join('|')==='|🐙|🚀','the icon picker offers the default plus only the stickers this profile has collected');
+  ok(iconBtns()[0].getAttribute('aria-pressed')==='true','the default icon is selected at first');
+  const stickersBefore=JSON.stringify(ep.stickers);
+  click(iconBtns()[1]); openDetails();
+  ok(ep.icon==='🐙'&&JSON.stringify(ep.stickers)===stickersBefore&&iconBtns()[1].getAttribute('aria-pressed')==='true','tapping a sticker selects it as the icon without changing the collection');
+  ok(d.querySelector('.profile-card .profile-avatar')&&[...d.querySelectorAll('.profile-avatar')].some(e=>e.textContent==='🐙'),'the profile list shows the chosen icon');
+  ok([...$('profile1').options].some(o=>o.value===earnerId&&o.textContent.startsWith('🐙')),'profile selection shows the chosen icon');
+  ok(store().profiles.find(p=>p.id===earnerId).icon==='🐙','the chosen icon is saved');
+  click($('profilesClose'));
+  click($('changeSetupButton')); click(d.querySelector('[data-mode=solo]')); change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'all');
+  click($('startButton')); await sleep(80);
+  ok(d.querySelector('.score-card').textContent.includes('🐙'),'the game scoreboard shows the chosen icon');
+  click($('stopButton'));
   process.exit(process.exitCode||0);
 })().catch(e=>{console.error('ERROR',e);process.exit(1)});

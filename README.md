@@ -69,6 +69,7 @@ Answers are listed smallest to largest (fractions and times by value). Choices s
 - Stars: the result screen gives ⭐ for accuracy (3 stars for 90% or more, 2 for 70% or more, otherwise 1).
 - Trophies: Bronze (questions completed), Silver (questions answered correctly) and Gold (correct answers in a row) for every level, with targets that grow from Age 2–3 to Grade 6. Only a question's first answer counts, so retrying cannot inflate progress; in 1 vs 1 each player is credited separately. Progress is kept per saved profile and level (and included in backups). Open 🏆 Achievements to see them. Targets are set in `public/trophies.js`.
 - Stickers: 300 collectable stickers. A saved profile keeps them in its sticker book; guests see what they won for that game only.
+- Profile icon: in Profiles → Details, a child can pick the default icon or any sticker they have already collected (locked stickers are not offered). Picking never uses up or changes the collection. The icon is saved per profile, travels with Backup and restore, and shows in profile selection, the game and scoreboard, the Progress report and Rankings. If the sticker is not in the profile's collection (for example an older backup), the default icon is shown.
 - Confetti is skipped when the device asks for reduced motion.
 
 ## Profiles
@@ -86,9 +87,9 @@ Open ⚙️ Settings for:
 - Text size: Normal, Large or Extra large. On very short landscape phone screens the biggest sizes are capped slightly so every answer still fits.
 
 ## Screen-time bank
-Saved profiles playing **Grade 1–6** earn screen-time minutes (Age 2–3 to Age 6 levels and guests do not). Open ⏱ Screen time to see each profile's available minutes, progress to the next reward, and recent history; a parent redeems minutes by hand (two taps). The 📊 Progress report shows each profile's total earned and redeemed minutes. Minutes are only tracked: the game cannot restrict screen time on a device.
+Saved profiles playing **Grade 1–6** on **Mixed All Questions** earn screen-time minutes (Age 2–3 to Age 6 levels, individual topics and guests do not). **Screen-time rewards are earned ONLY through Mixed All Questions in Grade 1–6, subject to the existing accuracy and batch requirements. Individual topics never earn screen time.** Open ⏱ Screen time to see each profile's available minutes, progress to the next reward, and recent history; a parent redeems minutes by hand (two taps). The 📊 Progress report shows each profile's total earned and redeemed minutes. Minutes are only tracked: the game cannot restrict screen time on a device.
 - Only the **first** answer to a question counts, so retrying cannot raise the score used for rewards.
-- Rewards are paid per batch of at least 20 completed questions in one grade (smaller sessions carry forward; grades are never mixed). A batch needs at least 80% right on the first try. Minutes = correct answers × 0.1 × accuracy bonus (80%: ×1.0, 90%: ×1.2, 95%: ×1.4, 100%: ×1.5) × grade bonus (Grade 1 ×1.0 up to Grade 6 ×1.5), rounded down once per batch.
+- Rewards are paid per batch of at least 20 completed Mixed All questions in one grade (smaller sessions carry forward; grades are never mixed; individual-topic games never add to a batch). A batch needs at least 80% right on the first try. Minutes = correct answers × 0.1 × accuracy bonus (80%: ×1.0, 90%: ×1.2, 95%: ×1.4, 100%: ×1.5) × grade bonus (Grade 1 ×1.0 up to Grade 6 ×1.5), rounded down once per batch.
 - Parent settings (in the same window) change all of these numbers. Balances, history and settings are saved with the profiles and included in Backup and restore.
 
 ## Questions
