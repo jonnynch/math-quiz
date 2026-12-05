@@ -69,6 +69,7 @@ Answers are listed smallest to largest (fractions and times by value). Choices s
 - Stars: the result screen gives ⭐ for accuracy (3 stars for 90% or more, 2 for 70% or more, otherwise 1).
 - Trophies: Bronze (questions completed), Silver (questions answered correctly) and Gold (correct answers in a row) for every level, with targets that grow from Age 2–3 to Grade 6. Only a question's first answer counts, so retrying cannot inflate progress; in 1 vs 1 each player is credited separately. Progress is kept per saved profile and level (and included in backups). Open 🏆 Achievements to see them. Targets are set in `public/trophies.js`.
 - Stickers: 300 collectable stickers. A saved profile keeps them in its sticker book; guests see what they won for that game only.
+- Profile icon: in Profiles → Details, tap **Choose profile icon** on the existing sticker book: collected stickers in any category tab become tappable (the current icon is outlined), locked ones stay inert, and **Default icon** restores the original avatar. Picking never uses up or changes the collection. The icon is saved per profile, travels with Backup and restore, and shows in profile selection, the game and scoreboard, the Progress report and Rankings. If the sticker is not in the profile's collection (for example an older backup), the default icon is shown.
 - Confetti is skipped when the device asks for reduced motion.
 
 ## Profiles

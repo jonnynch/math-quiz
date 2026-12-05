@@ -63,6 +63,8 @@ ok(Report.build(mia).denied === true, 'locking again blocks the report');
 
 // ---------- statistics ----------
 unlock();
+const iconProfile = { ...mia, stickers: ['🐙'], icon: '🐙' };
+ok(Report.build(iconProfile).avatar === '🐙' && Report.build({ ...iconProfile, icon: '🚀' }).avatar === '🦊' && Report.build(mia).avatar === '🦊', 'the Progress report shows the chosen sticker icon, and the default when the sticker is not collected');
 const r = Report.build(mia);
 ok(r.totals.games === 5 && r.totals.answers === 90 && r.totals.correct === 63 && r.totals.accuracy === 70, 'totals: 63 of 90 = 70%');
 ok(r.state === 'detailed' && r.saved.games === 5 && r.saved.missing === 0, 'five saved games, none missing');

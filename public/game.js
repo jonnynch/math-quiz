@@ -149,7 +149,7 @@
     const key = `${difficulty}|${topic}`;
     return {
       id: number,
-      name: profile ? `${profile.avatar} ${profile.name}` : `Player ${number}`,
+      name: profile ? `${Store.profileIcon(profile)} ${profile.name}` : `Player ${number}`,
       profile,
       difficulty,
       topic,

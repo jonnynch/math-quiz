@@ -34,7 +34,7 @@
         Store.getProfiles().forEach(p => {
           const option = document.createElement('option');
           option.value = p.id;
-          option.textContent = `${p.avatar} ${p.name}`;
+          option.textContent = `${Store.profileIcon(p)} ${p.name}`;
           select.append(option);
         });
         select.value = Store.getProfile(keep) ? keep : '';
@@ -145,7 +145,7 @@
   function profileCard(profile) {
     const card = element('article', 'profile-card');
     const head = element('div', 'profile-head');
-    head.append(element('span', 'profile-avatar', profile.avatar));
+    head.append(element('span', 'profile-avatar', Store.profileIcon(profile)));
     const title = element('div', 'profile-title');
     title.append(element('strong', '', profile.name));
     const t = profile.totals;
@@ -181,6 +181,7 @@
   // Sticker book: overall progress, one tab per category (collected / total), and only the selected category's stickers.
   // Counts are calculated from Store.STICKER_CATEGORIES and the profile's saved stickers; selecting a tab changes nothing saved.
   const stickerTab = {};   // profile id -> selected category id (kept while the page is open)
+  const iconMode = {};     // profile id -> true while choosing the profile icon from the sticker book (kept while the page is open)
 
   function stickerSection(profile) {
     const box = element('div', 'sticker-section');
@@ -193,6 +194,33 @@
       const progress = element('p', 'detail-title sticker-progress', `${total} / ${Store.STICKERS.length} stickers collected`);
       progress.dataset.stickerProgress = '';
       box.append(progress);
+
+      // Icon mode reuses this same sticker book: collected stickers become tappable, everything else is unchanged.
+      const picking = !!iconMode[profile.id];
+      const custom = !!profile.icon && owned.has(profile.icon);
+      const bar = element('div', 'icon-mode-bar');
+      const toggle = element('button', `secondary-button small icon-mode-toggle${picking ? ' selected' : ''}`, picking ? 'Done' : 'Choose profile icon');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-pressed', String(picking));
+      toggle.addEventListener('click', () => { iconMode[profile.id] = !picking; draw(false); });
+      bar.append(toggle);
+      if (picking) {
+        const reset = element('button', `secondary-button small icon-default${custom ? '' : ' selected'}`, `Default icon ${profile.avatar}`);
+        reset.type = 'button';
+        reset.dataset.icon = '';
+        reset.setAttribute('aria-pressed', String(!custom));
+        reset.addEventListener('click', () => chooseIcon(''));
+        bar.append(reset);
+      }
+      box.append(bar);
+      const note = element('p', 'setting-help icon-mode-note', picking ? 'Tap a collected sticker to use it as your icon. Stickers you have not collected yet cannot be chosen.' : '');
+      if (picking) box.append(note);
+      const chooseIcon = (icon) => {
+        const result = Store.setProfileIcon(profile, icon);
+        if (result.error) { note.textContent = result.error; note.className = 'setting-help error icon-mode-note'; return; }
+        api.refreshProfileSelects();
+        renderProfiles();
+      };
 
       const tabs = element('div', 'sticker-tabs');
       tabs.setAttribute('role', 'tablist');
@@ -212,8 +240,20 @@
 
       const book = element('div', 'sticker-book');
       book.setAttribute('role', 'tabpanel');
+      if (picking) book.classList.add('icon-mode');
       selected.category.stickers.forEach(sticker => {
         const has = owned.has(sticker);
+        if (picking && has) {
+          const isIcon = custom && profile.icon === sticker;
+          const item = element('button', `sticker selectable${isIcon ? ' is-icon' : ''}`, sticker);
+          item.type = 'button';
+          item.dataset.sticker = sticker;
+          item.setAttribute('aria-pressed', String(isIcon));
+          item.setAttribute('aria-label', isIcon ? 'Current profile icon' : 'Use this sticker as the profile icon');
+          item.addEventListener('click', () => chooseIcon(sticker));
+          book.append(item);
+          return;
+        }
         const item = element('span', `sticker${has ? '' : ' locked'}`, sticker);
         item.setAttribute('aria-label', has ? 'Collected sticker' : 'Sticker not collected yet');
         book.append(item);
@@ -440,7 +480,7 @@
     Store.getProfiles().forEach(p => {
       const option = document.createElement('option');
       option.value = p.id;
-      option.textContent = `${p.avatar} ${p.name}`;
+      option.textContent = `${Store.profileIcon(p)} ${p.name}`;
       select.append(option);
     });
     if (preferred) select.value = preferred.id;
@@ -532,7 +572,7 @@
     const parsed = Store.parseBackup($('importText').value);
     if (parsed.error) { backupMessage(parsed.error, 'error'); return; }
     pendingImport = parsed;
-    const names = parsed.profiles.map(p => `${p.avatar} ${p.name}`).join(', ');
+    const names = parsed.profiles.map(p => `${Store.profileIcon(p)} ${p.name}`).join(', ');
     $('importSummary').textContent = `Found ${parsed.profiles.length} profile${parsed.profiles.length === 1 ? '' : 's'}: ${names}.` +
       (parsed.skipped ? ` ${parsed.skipped} unusable entr${parsed.skipped === 1 ? 'y was' : 'ies were'} ignored.` : '') +
       ' "Add" keeps your current profiles (same-name profiles are renamed). "Replace" swaps everything for the backup.';
@@ -636,7 +676,7 @@
     const select = $('bankProfile');
     select.innerHTML = '';
     Store.getProfiles().forEach(p => {
-      const option = element('option', '', `${p.avatar} ${p.name}`);
+      const option = element('option', '', `${Store.profileIcon(p)} ${p.name}`);
       option.value = p.id;
       select.append(option);
     });
@@ -1058,7 +1098,7 @@
     const profiles = Store.getProfiles();
     const select = $('reportProfile');
     select.innerHTML = '';
-    profiles.forEach(p => { const o = element('option', '', `${p.avatar} ${p.name}`); o.value = p.id; select.append(o); });
+    profiles.forEach(p => { const o = element('option', '', `${Store.profileIcon(p)} ${p.name}`); o.value = p.id; select.append(o); });
     if (!Store.getProfile(reportId)) reportId = profiles.length ? profiles[0].id : null;
     select.value = reportId || '';
     $('reportProfile').parentNode.classList.toggle('hidden', !profiles.length);

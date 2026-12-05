@@ -761,5 +761,74 @@ Parent.lock();
 
 }
 
+// --- profile icon customisation from earned stickers
+{
+  let { S: I, mem: im } = freshStore();
+  const mia = I.addProfile('Mia', '🦊').profile;
+  const leo = I.addProfile('Leo', '🐼').profile;
+  mia.stickers = ['🐙', '🚀']; leo.stickers = ['🐢']; I.save();
+  const collection = JSON.stringify(mia.stickers);
+  ok(mia.icon === '' && I.profileIcon(mia) === '🦊', 'a profile starts with the default icon');
+  ok(I.setProfileIcon(mia, '🐙').icon === '🐙' && mia.icon === '🐙' && I.profileIcon(mia) === '🐙', 'an owned sticker can be chosen as the icon');
+  ok(JSON.stringify(mia.stickers) === collection, 'choosing an icon does not consume or change the sticker collection');
+  ok(I.profileIcon(leo) === '🐼' && leo.icon === '', 'another profile keeps its own icon (independent per profile)');
+  ok(I.setProfileIcon(leo, '🐢').saved && I.profileIcon(leo) === '🐢' && I.profileIcon(mia) === '🐙', 'each profile saves its own icon');
+  // invalid selections are refused and change nothing
+  const before = JSON.stringify(I.getProfiles());
+  ok(I.setProfileIcon(mia, '🐢').error && I.setProfileIcon(mia, '🦄').error && I.setProfileIcon(mia, 'x').error && I.setProfileIcon(mia, 5).error && I.setProfileIcon(mia, { a: 1 }).error && I.setProfileIcon(null, '🐙').error, 'unowned, unknown or malformed stickers (and a missing profile) are refused');
+  ok(I.setProfileIcon({ ...mia }, '🐙').error, 'a profile object that is not in the store is refused');
+  ok(JSON.stringify(I.getProfiles()) === before, 'refused selections change nothing');
+  // persistence
+  const re = freshStore(im).S.getProfiles();
+  ok(re[0].icon === '🐙' && re[1].icon === '🐢' && re[0].stickers.length === 2, 'the icon survives a reload with the collection intact');
+  // default option restores the original avatar
+  ok(I.setProfileIcon(mia, '').saved && mia.icon === '' && I.profileIcon(mia) === '🦊' && mia.avatar === '🦊', 'the default icon can be chosen again; the original avatar is kept');
+  I.setProfileIcon(mia, '🚀');
+  // tampered storage: icons that are not collected are dropped on load
+  const tampered = JSON.parse(im['mathQuizBattle.v1']);
+  tampered.profiles[0].icon = '🦄'; tampered.profiles[1].icon = '🐙'; // not owned by that profile
+  const tp = freshStore({ 'mathQuizBattle.v1': JSON.stringify(tampered) }).S.getProfiles();
+  ok(tp[0].icon === '' && tp[1].icon === '' && tp.every(p => p.avatar), 'a stored icon that is not in the profile\'s collection falls back to the default on load');
+  const junk = JSON.parse(im['mathQuizBattle.v1']);
+  junk.profiles[0].icon = { x: 1 }; junk.profiles[1].icon = 7;
+  ok(freshStore({ 'mathQuizBattle.v1': JSON.stringify(junk) }).S.getProfiles().every(p => p.icon === ''), 'non-string icon values are ignored');
+  // an in-memory edit can never display an unowned sticker
+  const cheat = { avatar: '🦊', icon: '🦄', stickers: ['🐙'] };
+  ok(I.profileIcon(cheat) === '🦊' && I.profileIcon(null) === '', 'display falls back to the default when the icon is not owned');
+  // old data without icon fields still loads
+  const oldProfile = freshStore({ 'mathQuizBattle.v1': JSON.stringify({ schema: 2, profiles: [{ id: 'o1', name: 'Old', avatar: '🐸', stickers: ['🐱'] }] }) }).S.getProfiles()[0];
+  ok(oldProfile.icon === '' && oldProfile.avatar === '🐸' && oldProfile.stickers.length === 1, 'older profiles without an icon load with the default icon');
+  // backup / restore
+  const text = I.exportText();
+  const parsed = I.parseBackup(text);
+  ok(parsed.profiles[0].icon === '🚀' && parsed.profiles[1].icon === '🐢', 'export / import keeps each profile\'s icon');
+  const oldBackup = JSON.parse(text); oldBackup.profiles[0].stickers = ['🐙']; // sticker 🚀 is no longer in the collection
+  ok(I.parseBackup(JSON.stringify(oldBackup)).profiles[0].icon === '', 'an imported icon whose sticker is unavailable falls back to the default');
+  const legacyBackup = JSON.parse(text); delete legacyBackup.profiles[0].icon; delete legacyBackup.profiles[1].icon;
+  ok(I.parseBackup(JSON.stringify(legacyBackup)).profiles.every(p => p.icon === '' && p.avatar), 'a backup made before this feature imports with default icons');
+  // selection across categories, locked stickers and replacement use the existing category data (own store so reloads are exact)
+  {
+    const { S: C, mem: cm } = freshStore();
+    const cats = C.STICKER_CATEGORIES;
+    const cp = C.addProfile('Cat', '🐸').profile;
+    const own = cats.map(c => c.stickers[0]); cp.stickers = own; C.save();
+    ok(cats.length > 1 && own.every(st => C.setProfileIcon(cp, st).icon === st && C.profileIcon(cp) === st), 'a collected sticker from every category can be chosen');
+    ok(C.setProfileIcon(cp, cats[1].stickers[1]).error && cp.icon === own[own.length - 1], 'a locked sticker from a category is refused and the previous icon stays');
+    ok(C.setProfileIcon(cp, own[0]).icon === own[0] && C.setProfileIcon(cp, own[1]).icon === own[1] && cp.icon === own[1] && JSON.stringify(cp.stickers) === JSON.stringify(own), 'changing the icon replaces the previous one and never touches the collection');
+    ok(freshStore(cm).S.getProfiles()[0].icon === own[1], 'the replaced icon persists after reload');
+  }
+  // save failure is rolled back
+  globalThis.__fail = true;
+  const failedPick = I.setProfileIcon(mia, '🐙');
+  globalThis.__fail = false;
+  ok(failedPick.saved === false && mia.icon === '🚀', 'a failed save is reported and the icon is put back');
+  const Rk = require(path.join(__dirname, '..', 'public', 'rankings.js'));
+  const rp = (id, icon, stickers) => ({ id, name: id, avatar: '🦊', icon, stickers, playzone: { balloonBest: 9 } });
+  const rows = Rk.standings([rp('a', '🐙', ['🐙']), rp('b', '🐙', []), rp('c', '', [])], 'balloon');
+  ok(rows.find(r => r.id === 'a').avatar === '🐙' && rows.find(r => r.id === 'b').avatar === '🦊' && rows.find(r => r.id === 'c').avatar === '🦊', 'Rankings show the chosen icon only while it is collected, else the default');
+  // sticker earning rules are untouched
+  ok(I.STICKERS.length === 300, 'the sticker list is unchanged (300)');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll store checks passed');
 process.exit(failures ? 1 : 0);
