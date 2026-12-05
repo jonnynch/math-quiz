@@ -165,8 +165,9 @@
       trophies: [],            // trophies unlocked during this game (for the result card)
       firstTapCorrect: null,   // was the first answer tapped on this question correct?
       stats: { taps: 0, correctTaps: 0, timedQuestions: 0, totalSeconds: 0 },
-      // Screen-time rewards: only saved profiles playing Grade 1-6 can earn (age levels never do).
-      rewardGrade: profile && Q.isGrade(difficulty) ? Q.gradeOf(difficulty) : null,
+      // Screen-time rewards: only saved profiles playing Grade 1-6 on Mixed All Questions can earn
+      // (age levels, individual topics and guests never do). Store.rewardAnswer enforces this again.
+      rewardGrade: profile && Q.isGrade(difficulty) && topic === Store.REWARD_TOPIC ? Q.gradeOf(difficulty) : null,
       color: number === 1 ? 'blue' : 'orange'
     };
   }
@@ -854,7 +855,7 @@
       player.stats.totalSeconds += (performance.now() - state.roundStart) / 1000;
       // Screen-time bank: only this first answer counts for the question; retries are never reported.
       if (player.rewardGrade) {
-        const rewarded = Store.rewardAnswer(player.profile, state.sessionId, player.rewardGrade, correct);
+        const rewarded = Store.rewardAnswer(player.profile, state.sessionId, player.rewardGrade, correct, player.topic);
         if (rewarded && rewarded.saved === false) state.rewardSaveFailed = true;
       }
     }
