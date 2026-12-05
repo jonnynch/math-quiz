@@ -7,6 +7,16 @@
   const root = window;
   const now = () => (root.performance && root.performance.now ? root.performance.now() : Date.now());
 
+  // A timestamp is only trusted when it shares performance.now()'s time origin: finite, not in the future (beyond a
+  // little clock slack) and not older than maxAge. Epoch-based event.timeStamp (older browsers) or any odd value fails
+  // this, and the caller falls back to now(). Incompatible origins are never mixed.
+  const SLACK = 20;
+  function sameOrigin(ts, maxAge) {
+    if (typeof ts !== 'number' || !Number.isFinite(ts) || ts < 0) return false;
+    const age = now() - ts;
+    return age >= -SLACK && age <= maxAge;
+  }
+
   function el(tag, cls, text) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -59,9 +69,17 @@
     let goAt = 0;
     let waitTimer = null;
     let stepTimer = null;
+    let frame = null;                    // pending requestAnimationFrame handle that will show GO
+    let round = 0;                       // bumped whenever a wait starts or is cancelled; stale frame callbacks check it
     let alive = true;
 
-    const clearTimers = () => { clearTimeout(waitTimer); clearTimeout(stepTimer); };
+    const raf = (fn) => (root.requestAnimationFrame ? root.requestAnimationFrame(fn) : setTimeout(() => fn(now()), 0));
+    const caf = (h) => { if (root.requestAnimationFrame && root.cancelAnimationFrame) root.cancelAnimationFrame(h); else clearTimeout(h); };
+    const clearTimers = () => {
+      clearTimeout(waitTimer); clearTimeout(stepTimer);
+      round += 1;
+      if (frame !== null) { caf(frame); frame = null; }
+    };
     const sound = (kind) => { if (root.MQAudio) root.MQAudio.playSound(kind); };
 
     function paint(bannerText, labels) {
@@ -125,11 +143,18 @@
       phase = 'waiting';
       paint('Wait for GO…', ['WAIT…', 'WAIT…']);
       const delay = delayRange[0] + Math.random() * (delayRange[1] - delayRange[0]);
+      const mine = round;
       waitTimer = setTimeout(() => {
-        if (!alive || phase !== 'waiting') return;
-        phase = 'go';
-        goAt = now();
-        paint('GO!', ['TAP!', 'TAP!']);
+        if (!alive || phase !== 'waiting' || mine !== round) return;
+        // GO is drawn inside the animation frame, so it is rendered in that frame, and that frame's timestamp is the
+        // reference. Until then the phase stays 'waiting' (a tap earlier than this is still a false start: GO is not visible yet).
+        frame = raf((ts) => {
+          frame = null;
+          if (!alive || phase !== 'waiting' || mine !== round) return;   // cancelled, destroyed or from an older round
+          phase = 'go';
+          goAt = sameOrigin(ts, 1000) ? ts : now();
+          paint('GO!', ['TAP!', 'TAP!']);
+        });
       }, delay);
     }
 
@@ -196,19 +221,27 @@
 
     // One handler decides everything, so two near-simultaneous taps are processed one after the other and only
     // the first can win: later taps hit a phase that no longer accepts them.
-    function tap(i) {
+    // Reaction time in ms: the pointer event's own timestamp when it shares goAt's time origin (it is taken when the
+    // finger lands, before event queueing and handler delays), otherwise performance.now() at handling time.
+    function reactionTime(event) {
+      const t = event && event.timeStamp;
+      const at = sameOrigin(t, 1000) && t >= goAt ? t : now();
+      return Math.max(0, at - goAt);
+    }
+
+    function tap(i, event) {
       if (phase === 'ready') {
         ready[i] = true;
         if (ready[0] && ready[1]) startWait();
         else paint('Waiting for the other player…', ready.map(r => (r ? '✓ Ready' : 'Tap when ready')));
       } else if (phase === 'waiting') {
-        clearTimeout(waitTimer);
+        clearTimers();   // also cancels a pending GO frame
         falseStart[i] = true;
         winner = 1 - i;
         sound('wrong');
         endRound();
       } else if (phase === 'go') {
-        times[i] = now() - goAt;
+        times[i] = reactionTime(event);
         recordTime(i, times[i]);
         winner = i;
         phase = 'decided';
@@ -216,7 +249,7 @@
         paint(`Player ${i + 1} was first!`, ['', '']);
         stepTimer = setTimeout(endRound, 700);   // short window so the other player's time is recorded too
       } else if (phase === 'decided' && i !== winner && times[i] == null) {
-        times[i] = now() - goAt;
+        times[i] = reactionTime(event);
         recordTime(i, times[i]);
         paint(banner.textContent, ['', '']);
         endRound();
@@ -224,7 +257,7 @@
     }
 
     view.forEach((v, i) => {
-      v.side.addEventListener('pointerdown', (event) => { event.preventDefault(); tap(i); });
+      v.side.addEventListener('pointerdown', (event) => { event.preventDefault(); tap(i, event); });
       v.side.addEventListener('click', (event) => { if (event.detail === 0) tap(i); });   // keyboard only
     });
 

@@ -286,6 +286,7 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
   // ---- Reaction Battle personal bests (fake clock so every time is exact)
   const kid=profile; const sis2=w.MQStore.getProfiles().find(p=>p.name==='Sis');
   T=1000;
+  const rafReal=w.requestAnimationFrame; w.requestAnimationFrame=cb=>rafReal.call(w,()=>cb(w.performance.now()));   // frames report the fake clock, like a real browser's frame time shares performance.now()
   const rh2=d.createElement('div'); d.body.append(rh2);
   const rctx={profiles:()=>w.MQStore.getProfiles(),defaults:[kid.id,sis2.id],record:(p,k,v)=>w.MQStore.recordPlayzone(p,k,v)};
   const rg=w.MQPlayzone.game('reaction').mount(rh2,{delay:[30,40],pause:60,minValid:0,ctx:rctx});
@@ -309,7 +310,7 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
   await round(0,0,0,0,{falseBy:0});
   ok(kid.playzone.reactionBest===300&&sis2.playzone.reactionBest===250&&time(0).includes('False start'),'Records: a false start never counts as a record');
   ok(JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')).profiles.map(p=>p.playzone.reactionBest).filter(x=>x).sort().join()==='250,300','Records: saved in the existing profile storage');
-  rg.destroy(); rh2.remove(); w.performance.now=()=>Date.now()%1e9;
+  rg.destroy(); rh2.remove(); w.performance.now=()=>Date.now()%1e9; w.requestAnimationFrame=rafReal;
   const guestG=w.MQPlayzone.game('reaction').mount(rh2,{ctx:{profiles:()=>w.MQStore.getProfiles(),defaults:[null,null],record:rctx.record}});
   ok(rh2.querySelectorAll('.pz-best').length===2&&![...rh2.querySelectorAll('.pz-best')].some(b=>b.textContent),'Records: guests show no record'); guestG.destroy();
 
