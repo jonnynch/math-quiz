@@ -105,7 +105,17 @@
     storage: 'This browser would not save the change, so nothing was changed.',
     server: 'The cloud is not answering. Nothing was changed.',
     none: 'This device has no key yet. It is created with the first backup.',
-    confirm: 'Please confirm first. Nothing was changed.'
+    confirm: 'Please confirm first. Nothing was changed.',
+    game: 'A game is in progress. Finish it first, then try again. Nothing was changed.',
+    missing: 'That profile is no longer in the cloud. Nothing was changed.',
+    bad_data: 'The cloud data could not be used (it is damaged or not valid). Nothing was changed.',
+    schema: 'The cloud data was made by a newer version of the game. Please update the game first. Nothing was changed.',
+    full: 'There is not enough room for these profiles on this device. Nothing was changed.',
+    replace: 'Please confirm which profiles may be replaced. Nothing was changed.',
+    refused: 'The cloud did not accept this profile. Nothing was changed there.',
+    changed: 'The cloud changed again while you were choosing. Please review the updates again.',
+    empty: 'Nothing was chosen. Nothing was changed.',
+    unexpected: 'Something went wrong. Nothing was changed.'
   };
   const cloudError = (code) => CLOUD_ERRORS[code] || 'Something went wrong. Nothing was changed.';
   let cloudFlow = false;
@@ -215,12 +225,113 @@
     confirm.addEventListener('click', async () => {
       confirm.disabled = true;
       const result = await root.MQCloud.connectKey(checked.key, { confirmed: true });
-      hideCloudParent();
       renderCloudStatus();
-      if (!result.ok) { cloudMessage(cloudError(result.error), 'error'); return; }
+      if (!result.ok) { hideCloudParent(); cloudMessage(cloudError(result.error), 'error'); return; }
       cloudMessage('Connected to the new cloud data space. Cloud backup is off. Turn it on when you want this device to back up there.', 'good');
+      if (result.profiles) { openCloudChooser(body, false, true); return; }   // same parent check: offer to restore what is already there
+      hideCloudParent();
     });
     body.append(confirm);
+  }
+
+
+  // ---------- updates from other devices (download after a parent confirms) ----------
+  const CLOUD_KINDS = { new: 'new in the cloud', update: 'newer in the cloud', conflict: 'changed on both devices', current: 'already up to date' };
+  const SETTINGS_HINT = 'Colours, text size, sound and install';
+
+  function renderCloudUpdates() {
+    const Cloud = root.MQCloud;
+    if (!Cloud || !Cloud.getUpdates || !$('cloudUpdateBanner')) return;
+    const list = Cloud.getUpdates();
+    const fresh = list.filter(u => !u.declined);
+    $('cloudUpdateBanner').classList.toggle('hidden', !fresh.length);   // hidden by CSS during a game
+    $('cloudUpdateText').textContent = fresh.length ? `Updates from another device: ${fresh.map(u => u.name).join(', ')}.` : '';
+    $('cloudUpdatesInfo').textContent = list.length ? `Waiting in the cloud: ${list.map(u => `${u.name} (${CLOUD_KINDS[u.kind]})`).join(', ')}.` : 'No cloud updates are waiting.';
+    $('cloudReviewButton').classList.toggle('hidden', !list.length);
+    const hint = $('settingsButton').querySelector('small');
+    if (hint) hint.textContent = list.length ? `Cloud updates waiting (${list.length}) · ${SETTINGS_HINT}` : SETTINGS_HINT;
+  }
+
+  // One row per cloud profile: Not now / Download (replace) / Keep this device's data. Nothing is chosen for the parent when
+  // both sides changed. Replacing a profile that exists here needs a second, explicit confirmation.
+  function showCloudChooser(body, items, intro) {
+    const Cloud = root.MQCloud;
+    body.innerHTML = '';
+    body.append(element('p', 'setting-title', 'Cloud profiles'));
+    body.append(element('p', 'setting-help', intro));
+    const rows = items.map(item => {
+      const row = element('div', 'cloud-choice');
+      row.append(element('span', 'cloud-choice-name', `${item.avatar} ${item.name}`.trim()));
+      row.append(element('small', 'setting-help', item.kind === 'conflict' ? 'Changed on both devices: choose which data to keep.'
+        : item.localExists ? `Also on this device${item.kind === 'current' ? ' (already up to date)' : ''}.`
+        : item.sameName ? 'A profile with this name is already on this device; the new one will be renamed.' : 'Not on this device yet.'));
+      const select = element('select');
+      select.id = 'cloudChoice_' + item.id;
+      select.setAttribute('aria-label', `What to do with ${item.name}`);
+      [['skip', 'Not now'], ['cloud', item.localExists ? 'Use cloud data (replaces this device’s)' : 'Download'], ...(item.localExists ? [['local', 'Keep this device’s data (replaces cloud)']] : [])]
+        .forEach(([value, label]) => { const o = element('option', '', label); o.value = value; select.append(o); });
+      select.value = item.kind === 'new' || item.kind === 'update' ? 'cloud' : 'skip';
+      row.append(select);
+      body.append(row);
+      return { item, select };
+    });
+    const message = element('p', 'setting-help hidden');
+    message.id = 'cloudChooserMessage';
+    message.setAttribute('role', 'status');
+    const apply = element('button', 'secondary-button small', 'Apply choices');
+    apply.id = 'cloudApplyButton';
+    apply.type = 'button';
+    const skipAll = element('button', 'secondary-button small', 'Not now');
+    skipAll.id = 'cloudSkipButton';
+    skipAll.type = 'button';
+    skipAll.addEventListener('click', () => { Cloud.declineUpdates(); hideCloudParent(); renderCloudStatus(); renderCloudUpdates(); });
+    const say = (text, kind) => { message.textContent = text; message.classList.toggle('hidden', !text); message.classList.toggle('error', kind === 'error'); };
+
+    async function run(choices) {
+      apply.disabled = true;
+      const cloudIds = choices.filter(c => c.value === 'cloud').map(c => c.item.id);
+      const replaceIds = choices.filter(c => c.value === 'cloud' && c.item.localExists).map(c => c.item.id);
+      const result = cloudIds.length ? await Cloud.restore(cloudIds, { confirmed: true, replaceIds }) : { ok: true, restored: 0 };
+      if (!result.ok) { apply.disabled = false; say(cloudError(result.error), 'error'); return; }
+      let problem = '';
+      for (const c of choices.filter(x => x.value === 'local')) {
+        const kept = await Cloud.keepLocal(c.item.id, { confirmed: true });
+        if (!kept.ok) problem = cloudError(kept.error);
+      }
+      Cloud.declineUpdates(choices.filter(c => c.value === 'skip').map(c => c.item.id));
+      if (result.restored) { api.refreshProfileSelects(); expandedId = null; renderProfiles(); }
+      hideCloudParent();
+      renderCloudStatus();
+      renderCloudUpdates();
+      cloudMessage(problem || (result.restored ? `Downloaded ${result.restored} profile${result.restored === 1 ? '' : 's'} from the cloud.${result.renamed ? ' A matching name was renamed.' : ''}` : 'Done. Nothing on this device was replaced.'), problem ? 'error' : 'good');
+    }
+
+    apply.addEventListener('click', () => {
+      const choices = rows.map(r => ({ item: r.item, value: r.select.value }));
+      const replacing = choices.filter(c => c.value === 'cloud' && c.item.localExists);
+      if (!replacing.length) { run(choices); return; }
+      body.innerHTML = '';
+      body.append(element('p', 'setting-title', '⚠️ Replace profiles on this device?'));
+      body.append(element('p', 'setting-help', `These profiles will be replaced by the cloud copy: ${replacing.map(c => c.item.name).join(', ')}. An Undo copy is kept in Profiles > Backup.`));
+      body.append(message);
+      const yes = element('button', 'secondary-button small danger', 'Replace and download');
+      yes.id = 'cloudReplaceConfirmButton';
+      yes.type = 'button';
+      yes.addEventListener('click', () => run(choices));
+      body.append(yes);
+    });
+    body.append(message, apply, skipAll);
+  }
+
+  async function openCloudChooser(body, pendingOnly, quiet) {
+    const Cloud = root.MQCloud;
+    body.innerHTML = '';
+    body.append(element('p', 'setting-help', 'Checking the cloud…'));
+    const result = await Cloud.listRemote();
+    if (!result.ok) { hideCloudParent(); if (!quiet) cloudMessage(cloudError(result.error), 'error'); return; }
+    const items = pendingOnly ? result.profiles.filter(p => p.kind === 'new' || p.kind === 'update' || p.kind === 'conflict') : result.profiles;
+    if (!items.length) { hideCloudParent(); if (!quiet) cloudMessage(pendingOnly ? 'No cloud updates are waiting.' : 'There are no profiles in the cloud yet.', ''); return; }
+    showCloudChooser(body, items, pendingOnly ? 'Another device changed these profiles. Choose what to do with each one. Nothing is replaced until you confirm.' : 'Choose profiles to bring to this device. Profiles already here are never replaced without your confirmation, and other profiles on this device are kept.');
   }
 
   function initCloudControls() {
@@ -233,6 +344,12 @@
     });
     $('cloudShowKeyButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to see the device key. Answer this quick question to continue.', showCloudKey));
     $('cloudConnectButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to use another device key. Answer this quick question to continue.', showCloudConnect));
+    $('cloudRestoreButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to download profiles from the cloud. Answer this quick question to continue.', (body) => openCloudChooser(body, false)));
+    $('cloudReviewButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to review cloud updates. Answer this quick question to continue.', (body) => openCloudChooser(body, true)));
+    $('cloudBannerLater').addEventListener('click', () => { Cloud.declineUpdates(); renderCloudUpdates(); });
+    $('cloudBannerDownload').addEventListener('click', () => { $('settingsButton').click(); $('cloudReviewButton').click(); });
+    if (Cloud.onUpdates) Cloud.onUpdates(renderCloudUpdates);
+    renderCloudUpdates();
   }
 
   // Shown when the browser refuses to write to its storage (full, blocked, private mode).

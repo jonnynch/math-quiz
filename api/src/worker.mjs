@@ -1,4 +1,4 @@
-// Math Quiz cloud backup API (Cloudflare Worker + D1). Not used by the frontend yet. See api/README.md.
+// Math Quiz cloud backup API (Cloudflare Worker + D1). Used by public/cloud.js for upload and parent-confirmed download. See api/README.md.
 // Auth: `Authorization: Bearer <device key>`. The device is always derived from the key, never from the request.
 
 const MAX_BODY = 1000000;            // bytes, same cap as a backup file in store.js

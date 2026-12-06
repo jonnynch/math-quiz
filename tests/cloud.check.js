@@ -92,7 +92,7 @@ function fakeD1() {
     dev.cloud = (extra = {}) => Cloud.create({
       store: dev.S, storage: ls, fetch: srv.fetch, setTimeout: setT, clearTimeout: clearT, now: () => clock.t,
       isOnline: () => srv.online, onOnline: (fn) => srv.onlineHandlers.push(fn),
-      origin: dev.origin, allowedOrigin: ORIGIN, apiBase: 'https://api.example.test', subtle: globalThis.crypto.subtle, ...extra
+      origin: dev.origin, allowedOrigin: ORIGIN, apiBase: 'https://api.example.test', subtle: globalThis.crypto.subtle, pollMs: 0, ...extra
     });
     dev.state = () => JSON.parse(mem[Cloud.STATE_KEY] || 'null');
     return dev;
@@ -130,7 +130,7 @@ function fakeD1() {
   ok(dev.mem[LOCAL_KEY] === localBefore, 'existing local data is byte-for-byte unchanged by registration and backup');
   ok(!dev.mem[LOCAL_KEY].includes(st.deviceKey) && !dev.S.exportText().includes(st.deviceKey), 'the device key is not in the profile data or in exported backups');
   ok(!logs.some(l => l.includes(st.deviceKey)) && !JSON.stringify(status).includes(st.deviceKey), 'the device key is never logged or exposed in the status');
-  ok(!srv.calls.some(c => c.method === 'GET'), 'backup is one-way: nothing is read back from the cloud');
+  ok(!srv.calls.some(c => c.method === 'GET' && c.path !== '/api/v1/version'), 'backup never downloads profile data on its own: only the small version check is read');
 
   // =========================================================================
   // 2. Existing device key reuse (a later visit) + no unnecessary uploads
@@ -140,7 +140,7 @@ function fakeD1() {
   cloud = dev.cloud();
   cloud.start();
   await advance(6000, cloud);
-  ok(srv.calls.length === 0, 'a later visit reuses the key: no registration and no upload when nothing changed');
+  ok(srv.puts().length === 0 && !srv.calls.some(c => c.method === 'POST') && srv.calls.every(c => c.path === '/api/v1/version'), 'a later visit reuses the key: no registration and no upload when nothing changed (only the version check)');
   ok(dev.state().deviceKey === st.deviceKey, 'the stored key is unchanged');
 
   // =========================================================================
@@ -214,7 +214,7 @@ function fakeD1() {
   await advance(16000, cloud);
   const afterConflict = await srv.read(key, mia.id);
   ok(afterConflict.profile.totals.games === 99 && afterConflict.version === cloudVersion, 'the newer cloud data was NOT overwritten');
-  ok(cloud.getStatus().conflicts === 1 && /different data/i.test(cloud.getStatus().error), 'the conflict is reported in the status');
+  ok(cloud.getStatus().conflicts === 1 && /both changed/i.test(cloud.getStatus().error), 'the conflict is reported in the status');
   ok(dev.S.getProfile(mia.id).totals.games === localMia.totals.games && dev.S.getProfile(mia.id).playzone.balloonBest === 800, 'local data is kept as it was (never replaced by cloud data)');
   ok((await srv.read(key, profileId(dev, 'Leo'))).profile.playzone.balloonBest === 5, 'other profiles keep backing up');
   srv.calls.length = 0;
@@ -470,7 +470,8 @@ function fakeD1() {
     let on = true, pw = null, checkResult = { ok: true, key: NEW, profiles: 2 };
     const fake = {
       getStatus: () => ({ enabled: on, backupOn: on, paused: false, reason: on ? '' : 'user', registered: true, lastBackupAt: 0, error: '', conflicts: 0, pending: false }),
-      onStatus: () => {},
+      onStatus: () => {}, onUpdates: () => {}, getUpdates: () => [], declineUpdates: () => ({ ok: true }),
+      listRemote: async () => ({ ok: true, profiles: [] }),
       setEnabled: (v) => { calls.push('set:' + v); on = v; return { ok: true }; },
       revealKey: () => { calls.push('reveal'); return pw.MQParent.isUnlocked() ? { ok: true, key: OWN } : { ok: false, error: 'parent' }; },
       checkKey: async (k) => { calls.push('check:' + k); return checkResult; },
@@ -517,6 +518,243 @@ function fakeD1() {
     $$('settingsClose').click();
     ok($$('cloudKeyText') === null && pw.MQParent.isUnlocked() === false, 'closing Settings hides the key and locks the parent area');
     page.close();
+  }
+
+  // =========================================================================
+  // Two-way sync: connect + selective restore, update detection, Not now, conflicts, offline, game, invalid data
+  // =========================================================================
+  {
+    const MQ_PARENT = { on: true };
+    globalThis.MQParent = { isUnlocked: () => MQ_PARENT.on };   // store.applyBackup is parent-only
+    const game = { active: false };
+    const visibleHandlers = [];
+    const opts = () => ({ isParentUnlocked: () => MQ_PARENT.on, isGameActive: () => game.active, onVisible: (fn) => visibleHandlers.push(fn) });
+    const sv = newCloudServer();
+    const secret = [];
+    const use = (d) => { globalThis.localStorage = d.ls; };   // store.js writes to the global localStorage: point it at the device being changed
+
+    // --- Device A: the original device, uploads two profiles ---
+    const A = newDevice(sv, { names: ['Mia', 'Leo'] });
+    const miaId = profileId(A, 'Mia'), leoId = profileId(A, 'Leo');
+    const miaA = A.S.getProfile(miaId);
+    miaA.totals.games = 3; miaA.stickers.push('🐶'); miaA.rewards.earned = 20; miaA.trophies = { toddler: { completed: 2, correct: 2, streak: 1, best: 2, unlocked: ['bronze'] } };
+    A.S.save();
+    const cA = A.cloud(opts()); cA.start();
+    await advance(6000, cA);
+    const keyA = A.state().deviceKey; secret.push(keyA);
+    ok(sv.puts().length === 2 && sv.versions()[miaId] === 1, 'sync: device A uploaded both profiles (version 1)');
+
+    // --- Device B: has its own profiles (one with the same NAME as a cloud profile) and connects with A's key ---
+    const B = newDevice(sv, { names: ['Zoe', 'Mia'] });
+    const zoeId = profileId(B, 'Zoe'), miaBLocalId = profileId(B, 'Mia');
+    const zoeBefore = JSON.stringify(B.S.getProfile(zoeId));
+    let cB = B.cloud(opts()); cB.start();
+    MQ_PARENT.on = false;
+    ok((await cB.listRemote()).error === 'parent' && (await cB.restore([miaId], { confirmed: true })).error === 'parent', 'connect/restore need a verified parent');
+    MQ_PARENT.on = true;
+    ok((await cB.connectKey(keyA, { confirmed: true })).ok === true, 'device B connects to the existing cloud key');
+    const list = await cB.listRemote();
+    const lMia = list.profiles.find(p => p.id === miaId), lLeo = list.profiles.find(p => p.id === leoId);
+    ok(list.ok && list.profiles.length === 2 && lMia.kind === 'new' && !lMia.localExists && lMia.sameName === true && lMia.name === 'Mia' && lLeo.sameName === false, 'initial connection lists the cloud profiles and flags the duplicate NAME (different id)');
+    ok(sv.puts().length === 2 && cB.getStatus().backupOn === false, 'connecting uploads nothing and leaves backup off');
+
+    ok((await cB.restore([miaId])).error === 'confirm' && B.S.getProfiles().length === 2, 'restore needs explicit confirmation');
+    game.active = true;
+    ok((await cB.restore([miaId], { confirmed: true })).error === 'game' && B.S.getProfiles().length === 2, 'restore is refused during an active game, nothing changes');
+    game.active = false;
+    const got = await cB.restore([miaId], { confirmed: true });
+    const restored = B.S.getProfiles().find(p => p.id === miaId);
+    ok(got.ok && got.restored === 1 && got.renamed === 1 && restored && restored.name !== 'Mia' && /^Mia \(2\)$/.test(restored.name), 'selective restore adds the chosen profile; the duplicate name is renamed safely');
+    ok(B.S.getProfiles().length === 3 && !B.S.getProfile(leoId) && JSON.stringify(B.S.getProfile(zoeId)) === zoeBefore && B.S.getProfile(miaBLocalId).name === 'Mia', 'unselected cloud profiles are not added and unrelated local profiles are untouched');
+    ok(restored.totals.games === 3 && restored.stickers.includes('🐶') && restored.rewards.earned === 20 && restored.trophies.toddler.unlocked[0] === 'bronze', 'restored profile is complete: progress, stickers, trophies and rewards');
+    ok(B.state().profiles[miaId] && B.state().profiles[miaId].version === 1 && !B.state().profiles[leoId], 'bookkeeping holds the cloud version for the restored profile only');
+    cB.declineUpdates([leoId]);
+    ok(B.state().declined[leoId] === 1, 'a skipped cloud profile is remembered as declined at its version');
+
+    // turning backup on uploads Zoe + the local Mia but NOT the restored profile (no false change)
+    sv.calls.length = 0;
+    cB.setEnabled(true);
+    await advance(6000, cB);
+    ok(sv.puts().length === 2 && !sv.puts().some(c => c.path.endsWith(miaId)) && sv.versions()[miaId] === 1, 'restored data is not uploaded again (no unnecessary upload, no false conflict)');
+    ok(!(B.state().conflicts && Object.keys(B.state().conflicts).length), 'no conflicts after restore');
+
+    // same-id replacement needs explicit confirmation
+    restored.totals.games = 3;
+    const noReplace = await cB.restore([miaId], { confirmed: true });
+    ok(noReplace.error === 'replace' && noReplace.ids[0] === miaId, 'replacing a profile with the same id needs explicit confirmation');
+    const withReplace = await cB.restore([miaId], { confirmed: true, replaceIds: [miaId] });
+    ok(withReplace.ok && withReplace.replaced === 1 && B.S.getProfiles().filter(p => p.id === miaId).length === 1 && B.S.getProfiles().length === 3, 'confirmed replacement replaces exactly that profile (no duplicate ids)');
+
+    // --- Device A uploads an update; device B notices it on START-UP, downloads only when asked ---
+    use(A);
+    const aMia = A.S.getProfile(miaId);
+    A.S.recordPlayzone(aMia, 'balloon', 55); aMia.totals.games = 9; A.S.save();
+    await advance(16000, cA);
+    ok(sv.versions()[miaId] === 2, 'device A uploaded the new version (2)');
+    B.load();
+    cB = B.cloud(opts());
+    const seen = [];
+    cB.onUpdates(list2 => seen.push(list2.map(u => `${u.id}:${u.kind}:${u.declined}`).join()));
+    sv.calls.length = 0;
+    cB.start();
+    ok(sv.calls.length === 0, 'nothing is requested during start-up itself');
+    await advance(6000, cB);
+    ok(sv.calls.some(c => c.path === '/api/v1/version') && !sv.calls.some(c => c.method === 'GET' && /\/profiles\/[^/]+$/.test(c.path)), 'start-up check uses GET /api/v1/version; no individual profile is downloaded');
+    const ups = cB.getUpdates().filter(u => u.id === miaId);
+    ok(ups.length === 1 && ups[0].kind === 'update' && ups[0].version === 2 && ups[0].declined === false && seen.length === 1, 'the update is detected and listed with its profile (listeners notified once)');
+    ok(B.S.getProfile(miaId).totals.games === 3, 'detecting an update does not change local data');
+
+    // Not now: data preserved, no repeated prompt for the same version, a newer version prompts again
+    const miaUpdate = () => cB.getUpdates().find(u => u.id === miaId);
+    ok(cB.declineUpdates([miaId]).ok === true && miaUpdate().declined === true && cB.getStatus().newUpdates === 0, 'Not now hides the prompt but keeps the update available in the Parent Area list');
+    const before = JSON.stringify(B.S.getProfiles()), seenBefore = seen.length;
+    cB.checkNow(); await advance(3000, cB);
+    cB.checkNow(); await advance(3000, cB);
+    ok(cB.getUpdates().every(u => u.declined) && JSON.stringify(B.S.getProfiles()) === before && seen.length === seenBefore, 'repeated checks do not prompt again for the declined version and keep local data');
+    B.load(); cB = B.cloud(opts()); cB.start(); await advance(6000, cB);
+    ok(miaUpdate().declined === true, 'the decline survives a restart');
+    use(A); A.S.recordPlayzone(A.S.getProfile(miaId), 'balloon', 70); A.S.save();
+    await advance(16000, cA);
+    cB.checkNow(); await advance(3000, cB);
+    ok(sv.versions()[miaId] === 3 && miaUpdate().version === 3 && miaUpdate().declined === false && cB.getStatus().newUpdates === 1, 'a later cloud version prompts again');
+
+    // download + bookkeeping
+    sv.calls.length = 0; use(B);
+    const dl = await cB.restore([miaId], { confirmed: true, replaceIds: [miaId] });
+    ok(dl.ok && B.S.getProfile(miaId).totals.games === 9 && B.S.getProfile(miaId).playzone.balloonBest === 70, 'Download updates restores the newest cloud data');
+    ok(B.state().profiles[miaId].version === 3 && !miaUpdate() && !B.state().declined[miaId], 'versions are recorded and the update is no longer pending after download');
+    await advance(60000, cB);
+    ok(sv.puts().length === 0, 'the downloaded data is not uploaded back');
+
+    // --- Concurrent edits -> conflict, never a silent overwrite ---
+    use(A); A.S.recordPlayzone(A.S.getProfile(miaId), 'balloon', 90); A.S.save();
+    use(B); B.S.getProfile(miaId).totals.games = 50; B.S.save();
+    await advance(16000, cA);
+    const cloudAfterA = JSON.stringify(await sv.read(keyA, miaId));
+    cB.checkNow(); await advance(20000, cB);
+    ok(JSON.stringify(await sv.read(keyA, miaId)) === cloudAfterA, 'concurrent edit: the cloud copy was not overwritten by device B');
+    ok(B.S.getProfile(miaId).totals.games === 50 && B.S.getProfile(miaId).playzone.balloonBest === 70, 'concurrent edit: local data was not overwritten either');
+    ok(cB.getUpdates().some(u => u.id === miaId && u.kind === 'conflict') && cB.getStatus().conflicts === 1 && /both changed/.test(cB.getStatus().error), 'concurrent edit is reported as a conflict for the parent');
+    ok((await cB.keepLocal(miaId, {})).error === 'confirm', 'keeping local data needs confirmation');
+    const kept = await cB.keepLocal(miaId, { confirmed: true });
+    const afterKeep = await sv.read(keyA, miaId);
+    ok(kept.ok && afterKeep.profile.totals.games === 50 && afterKeep.version === sv.versions()[miaId] && cB.getStatus().conflicts === 0 && !miaUpdate(), 'conflict -> keep this device: cloud replaced on purpose, conflict cleared');
+    // second conflict resolved the other way (use cloud data)
+    cA.checkNow(); await advance(3000, cA);
+    ok(cA.getUpdates().some(u => u.id === miaId && u.kind === 'update'), 'device A sees device B\'s kept data as an update');
+    use(A);
+    ok((await cA.restore([miaId], { confirmed: true, replaceIds: [miaId] })).ok && A.S.getProfile(miaId).totals.games === 50, 'device A downloads device B\'s data the same way (two-way)');
+    A.S.getProfile(miaId).totals.games = 70; A.S.save();
+    use(B); B.S.getProfile(miaId).totals.games = 60; B.S.save();
+    await advance(16000, cA);
+    cB.checkNow(); await advance(20000, cB);
+    ok(cB.getUpdates().some(u => u.id === miaId && u.kind === 'conflict'), 'a second concurrent edit is a conflict again');
+    const useCloud = await cB.restore([miaId], { confirmed: true, replaceIds: [miaId] });
+    ok(useCloud.ok && B.S.getProfile(miaId).totals.games === 70 && cB.getStatus().conflicts === 0, 'conflict -> use cloud data: local replaced after explicit choice');
+    await advance(60000, cB);
+    ok((await sv.read(keyA, miaId)).profile.totals.games === 70 && B.state().profiles[miaId].version === sv.versions()[miaId], 'after the choice the cloud still holds the chosen data (no stray upload of old data)');
+
+    // --- Offline / retry ---
+    use(A); A.S.getProfile(leoId).totals.games = 4; A.S.save(); await advance(16000, cA); use(B);
+    {
+      sv.down = true;
+      cB.checkNow(); await advance(5000, cB);
+      ok(/Could not reach/.test(cB.getStatus().error) && B.S.getProfiles().length === 3, 'network error: friendly status, local data and app unaffected');
+      sv.down = false;
+      await advance(40000, cB);
+      ok(cB.getStatus().error === '' && cB.getUpdates().some(u => u.id === leoId && u.kind === 'new'), 'network error: the check is retried automatically and succeeds');
+    }
+    sv.online = false; sv.calls.length = 0;
+    cB.checkNow(); await advance(5000, cB);
+    ok(sv.calls.length === 0 && /offline/i.test(cB.getStatus().error), 'offline: no request is sent');
+    sv.online = true; sv.onlineHandlers.forEach(fn => fn());
+    await advance(5000, cB);
+    ok(sv.calls.some(c => c.path === '/api/v1/version'), 'coming back online triggers a check');
+    sv.calls.length = 0; clock.t += 60000;
+    visibleHandlers.forEach(fn => fn()); await advance(3000, cB);
+    ok(sv.calls.some(c => c.path === '/api/v1/version'), 'the app becoming visible triggers a check');
+    sv.calls.length = 0; visibleHandlers.forEach(fn => fn()); await advance(3000, cB);
+    ok(sv.calls.length === 0, 'visibility checks are rate-limited (not repeated within 30 s)');
+    const P = newDevice(sv, { names: ['Pia'] }); const cP = P.cloud({ ...opts(), pollMs: 60000 }); cP.start();
+    await advance(6000, cP); sv.calls.length = 0; await advance(130000, cP);
+    ok(sv.calls.filter(c => c.path === '/api/v1/version').length >= 2, 'periodic polling checks the version');
+    use(B);
+
+    // --- Leo: a cloud profile never restored; invalid data, schema, interrupted restore, storage failure ---
+    let corrupt = '';
+    const dropSecond = { on: false, n: 0 };
+    const wrapped = async (url, init) => {
+      const r = await sv.fetch(url, init);
+      if (init.method === 'GET' && /\/profiles\/[^/]+$/.test(url)) {
+        if (dropSecond.on && ++dropSecond.n === 2) throw new TypeError('connection lost');
+        if (corrupt) { const j = await r.json(); j.profile.name = ''; j.profile.history = 'broken'; return new Response(JSON.stringify(j), { status: 200 }); }
+      }
+      return r;
+    };
+    B.load(); cB = B.cloud({ ...opts(), fetch: wrapped }); cB.start();
+    const snapBefore = JSON.stringify(B.S.getProfiles()), stateBefore = B.mem[Cloud.STATE_KEY];
+    corrupt = '1';
+    const bad = await cB.restore([leoId], { confirmed: true });
+    ok(bad.ok === false && bad.error === 'bad_data' && JSON.stringify(B.S.getProfiles()) === snapBefore && B.mem[Cloud.STATE_KEY] === stateBefore, 'invalid cloud data is rejected: nothing changed locally, bookkeeping unchanged');
+    corrupt = '';
+    sv.DB.raw.prepare('UPDATE profiles SET schema_version = 999 WHERE id = ?').run(leoId);
+    const newer = await cB.restore([leoId], { confirmed: true });
+    ok(newer.error === 'schema' && JSON.stringify(B.S.getProfiles()) === snapBefore, 'cloud data from a newer game version is refused');
+    sv.DB.raw.prepare('UPDATE profiles SET schema_version = 2 WHERE id = ?').run(leoId);
+    dropSecond.on = true; dropSecond.n = 0;
+    const half = await cB.restore([leoId, miaId], { confirmed: true, replaceIds: [miaId] });
+    dropSecond.on = false;
+    ok(half.ok === false && half.error === 'network' && JSON.stringify(B.S.getProfiles()) === snapBefore && B.mem[Cloud.STATE_KEY] === stateBefore, 'interrupted download: all-or-nothing, no partial restore and no bookkeeping change');
+    const realSet = B.ls.setItem;
+    B.ls.setItem = (k, v) => { if (k === LOCAL_KEY) throw new Error('quota'); return realSet(k, v); };
+    const quota = await cB.restore([leoId], { confirmed: true });
+    B.ls.setItem = realSet;
+    ok(quota.ok === false && quota.error === 'storage' && JSON.stringify(B.S.getProfiles()) === snapBefore && B.mem[Cloud.STATE_KEY] === stateBefore, 'a failed local save restores nothing and leaves bookkeeping untouched');
+    ok((await cB.restore([leoId], { confirmed: true })).ok && B.S.getProfile(leoId).totals.games === 4 && B.state().profiles[leoId].version === sv.versions()[leoId], 'after the failures the same restore succeeds (retry is safe)');
+    sv.DB.raw.prepare('DELETE FROM profile_data WHERE profile_id = ? AND section = ?').run(leoId, 'rewards');
+    ok((await cB.restore([leoId], { confirmed: true, replaceIds: [leoId] })).error === 'missing', 'a cloud profile with missing data is reported as unavailable');
+    ok(!logs.some(l => secret.some(k => l.includes(k))) && !JSON.stringify(cB.getStatus()).includes(keyA) && !JSON.stringify(cB.getUpdates()).includes(keyA), 'device keys never appear in logs, status or the updates list');
+    ok(unhandled === 0, 'sync raised no unhandled promise rejections');
+  }
+
+  // ---- Settings / banner UI for updates (fake MQCloud, real MQParent) ----
+  {
+    const { solveParent } = require('./parent-solver');
+    const calls = [];
+    let updates = [{ id: 'p1', kind: 'update', name: 'Mia', avatar: '🦊', version: 2, updatedAt: 1, declined: false }];
+    let listeners = [];
+    const remoteList = [
+      { id: 'p1', name: 'Mia', avatar: '🦊', kind: 'conflict', version: 2, localExists: true, localName: 'Mia', sameName: false },
+      { id: 'p9', name: 'Leo', avatar: '🐼', kind: 'new', version: 1, localExists: false, localName: '', sameName: true }
+    ];
+    const fake = {
+      getStatus: () => ({ enabled: true, backupOn: true, paused: false, reason: '', registered: true, lastBackupAt: 0, error: '', conflicts: 0, pending: false }),
+      onStatus: () => {}, onUpdates: (fn) => listeners.push(fn), getUpdates: () => updates,
+      declineUpdates: (ids) => { calls.push('decline:' + (ids ? ids.join() : 'all')); updates = updates.map(u => ({ ...u, declined: true })); listeners.forEach(f => f(updates)); return { ok: true }; },
+      listRemote: async () => ({ ok: true, profiles: remoteList }),
+      restore: async (ids, o) => { calls.push('restore:' + ids.join() + ':' + (o.replaceIds || []).join()); return { ok: true, restored: ids.length, renamed: 0 }; },
+      keepLocal: async (id) => { calls.push('keep:' + id); return { ok: true }; },
+      setEnabled: () => ({ ok: true }), revealKey: () => ({ ok: false, error: 'none' }), checkKey: async () => ({ ok: false, error: 'invalid' }), connectKey: async () => ({ ok: false, error: 'invalid' })
+    };
+    let pw = null;
+    const ui = await pageWith(w => { pw = w; w.MQCloud = fake; });
+    const $$ = ui.$;
+    const tick = () => new Promise(r => pw.setTimeout(r, 0));
+    const unlock = () => { $$('cloudParentAnswer').value = solveParent($$('cloudParentChallenge').textContent); [...$$('cloudParent').querySelectorAll('button')].find(b => b.textContent === 'Unlock').click(); };
+    ok(!$$('cloudUpdateBanner').classList.contains('hidden') && /Mia/.test($$('cloudUpdateText').textContent), 'banner lists the affected profiles');
+    ok(/Cloud updates waiting/.test($$('settingsButton').textContent) && /Mia/.test($$('cloudUpdatesInfo').textContent), 'pending updates are visible from the Parent Area (Settings card) and Settings');
+    $$('cloudBannerLater').click();
+    ok(calls[0] === 'decline:all' && $$('cloudUpdateBanner').classList.contains('hidden') && /Cloud updates waiting/.test($$('settingsButton').textContent), 'Not now hides the banner but the update stays listed in the Parent Area');
+    $$('settingsButton').click();
+    $$('cloudReviewButton').click(); unlock(); await tick();
+    ok(!!$$('cloudChoice_p1') && !!$$('cloudChoice_p9') && $$('cloudChoice_p1').value === 'skip' && $$('cloudChoice_p9').value === 'cloud', 'chooser: a conflict defaults to Not now; a new profile defaults to Download');
+    ok(/renamed/.test($$('cloudParent').textContent) && /both devices/.test($$('cloudParent').textContent), 'chooser explains duplicate names and conflicts');
+    $$('cloudChoice_p1').value = 'cloud';
+    $$('cloudApplyButton').click();
+    ok(!!$$('cloudReplaceConfirmButton') && !calls.some(c => c.startsWith('restore')) && /Mia/.test($$('cloudParent').textContent), 'replacing an existing profile needs a second explicit confirmation before anything is downloaded');
+    $$('cloudReplaceConfirmButton').click(); await tick();
+    ok(calls.includes('restore:p1,p9:p1') && $$('cloudParent').classList.contains('hidden') && pw.MQParent.isUnlocked() === false && /Downloaded 2/.test($$('cloudKeyMessage').textContent), 'confirmed: both profiles are downloaded, only the existing one is marked for replacement, parent lock closes');
+    ui.close();
   }
 
   // ---- store hook and wiring ----

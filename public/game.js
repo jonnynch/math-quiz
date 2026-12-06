@@ -29,6 +29,10 @@
     clockTimer: null
   };
 
+  // Lets cloud.js (profile sync) know whether a game is running: it never changes local profiles during one.
+  window.MQGame = { isActive: () => state.active };
+  const gameEnded = () => { try { document.dispatchEvent(new Event('mq:gameend')); } catch (error) { /* optional signal */ } };
+
   const $ = (id) => document.getElementById(id);
   const setupPanel = $('setupPanel');
   const gamePanel = $('gamePanel');
@@ -1047,6 +1051,7 @@
   function endGame(timedOut) {
     if (!state.active) return;
     state.active = false;
+    gameEnded();
     clearTimers();
     stopClock();
     Sound.stopSpeech();
@@ -1149,7 +1154,7 @@
     stopClock();
     Sound.stopSpeech();
     document.body.classList.remove('playing');
-    state.active = false;
+    if (state.active) { state.active = false; gameEnded(); }
     gamePanel.classList.add('hidden');
     resultPanel.classList.add('hidden');
     setupPanel.classList.remove('hidden');

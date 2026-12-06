@@ -1,6 +1,9 @@
-// Automatic cloud backup: copies the profiles in store.js to the Worker API (api/src/worker.mjs) in the background.
-// One way only (this device -> cloud): nothing is restored, local data is never read back or changed. No DOM code here.
-// Needs only MQStore (getProfiles, onChange, SCHEMA). Every failure is caught, so it can never interrupt a game.
+// Cloud profile sync: copies the profiles in store.js to the Worker API (api/src/worker.mjs) in the background (upload),
+// and notices when another device using the same key has uploaded newer data (download).
+// Uploads are automatic. Downloads never are: local data only changes after a parent chooses and confirms (restore / keepLocal),
+// through the store's own applyBackup(), never while a game is active, and conflicting edits are never merged or overwritten silently.
+// No DOM code here. Needs MQStore (getProfiles, getProfile, onChange, parseBackup, applyBackup, SCHEMA, MAX_PROFILES).
+// Every failure is caught, so it can never interrupt a game.
 (function (root) {
   'use strict';
 
@@ -18,6 +21,9 @@
   const RETRY_BASE_MS = 30000;        // retry delay after a failure, doubled each time
   const RETRY_MAX_MS = 900000;
   const TIMEOUT_MS = 20000;
+  const POLL_MS = 300000;             // look for updates from other devices every 5 minutes while the app is open
+  const VISIBLE_GAP_MS = 30000;       // ...and when the app becomes visible again, unless it just checked
+  const ID_RE = /^[A-Za-z0-9_-]{1,30}$/;
 
   const MESSAGES = {
     offline: 'You are offline. Backup continues when the internet is back.',
@@ -38,7 +44,7 @@
     : v && typeof v === 'object' ? '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
     : JSON.stringify(v));
 
-  const emptyState = () => ({ v: 1, deviceId: '', deviceKey: '', profiles: {}, conflicts: {}, lastBackupAt: 0, lastError: '' });
+  const emptyState = () => ({ v: 1, deviceId: '', deviceKey: '', profiles: {}, conflicts: {}, declined: {}, lastBackupAt: 0, lastError: '' });
 
   function create(deps) {
     const store = deps.store;
@@ -63,6 +69,15 @@
     let running = null;
     let again = false;
     let switching = false;    // a key change is in progress
+    let restoring = null;     // a restore / keep-local action is in progress (uploads wait for it)
+    let wantCheck = false;    // the next run also asks the cloud whether other devices changed anything
+    let lastCheckAt = 0;
+    let pollTimer = null;
+    let pending = [];         // updates found in the cloud: [{ id, kind: 'new'|'update'|'conflict', name, avatar, version, updatedAt }]
+    const updateListeners = [];
+    let remoteSeen = [];      // the last list shown to a parent (listRemote), so "Not now" also covers cloud-only profiles they skipped
+    const isGameActive = deps.isGameActive || (() => false);
+    const pollMs = deps.pollMs === undefined ? POLL_MS : deps.pollMs;
 
     // ---------- bookkeeping in localStorage (key, versions, hashes; no profile data) ----------
     function loadState() {
@@ -81,6 +96,9 @@
         });
         Object.entries(raw.conflicts && typeof raw.conflicts === 'object' ? raw.conflicts : {}).forEach(([id, c]) => {
           if (c && Number.isInteger(c.version)) out.conflicts[id] = { version: c.version, at: Number(c.at) || 0 };
+        });
+        Object.entries(raw.declined && typeof raw.declined === 'object' ? raw.declined : {}).forEach(([id, v]) => {
+          if (Number.isInteger(v) && v > 0) out.declined[id] = v;   // cloud version a parent chose "Not now" for
         });
         out.lastBackupAt = Number.isFinite(raw.lastBackupAt) && raw.lastBackupAt > 0 ? raw.lastBackupAt : 0;
         out.lastError = typeof raw.lastError === 'string' ? raw.lastError.slice(0, 200) : '';
@@ -109,12 +127,16 @@
       const why = reason || (userOn ? '' : 'user');   // 'user' = a parent turned backup off on this device
       let error = why ? '' : state.lastError;
       if (!why && !error && rejected) error = MESSAGES.rejected;
-      if (!why && conflicts) error = `The cloud already holds different data for ${conflicts} profile${conflicts === 1 ? '' : 's'}. Backup of ${conflicts === 1 ? 'it is' : 'them is'} stopped so nothing is overwritten.`;
+      if (!why && conflicts) error = `The cloud and this device both changed ${conflicts} profile${conflicts === 1 ? '' : 's'}. Backup of ${conflicts === 1 ? 'it is' : 'them is'} stopped until a parent chooses which data to keep (Settings > Cloud).`;
       return {
         enabled: !why, backupOn: userOn, paused: !!halted, reason: why, registered: !!state.deviceKey,
-        lastBackupAt: state.lastBackupAt, error, conflicts, pending: timer !== null || running !== null
+        lastBackupAt: state.lastBackupAt, error, conflicts, pending: timer !== null || running !== null,
+        updates: pending.length, newUpdates: getUpdates().filter(u => !u.declined).length
       };
     }
+    // Updates other devices made, with `declined: true` for versions a parent already said "Not now" to.
+    const getUpdates = () => pending.map(u => ({ ...u, declined: !!(state.declined[u.id] >= u.version) }));
+    function emitUpdates() { updateListeners.slice().forEach(fn => { try { fn(getUpdates()); } catch (error) { /* a broken listener must not stop sync */ } }); }
     function emit() { listeners.slice().forEach(fn => { try { fn(getStatus()); } catch (error) { /* a broken listener must not stop backups */ } }); }
 
     // ---------- talking to the Worker ----------
@@ -216,6 +238,184 @@
       }
     }
 
+
+    // ---------- updates from other devices ----------
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const localHash = async (profile) => digest(canon(clone(profile)));
+    const errorFor = (status) => (status === 401 ? 'rejected' : status === 403 ? 'unavailable' : status === 429 ? 'busy' : 'server');
+
+    // 'new' (not on this device), 'update' (cloud newer, nothing changed here since the last sync), 'conflict' (both changed,
+    // or the same profile exists on both without ever having been synced), 'current' (nothing to do) or '' (deleted here: left alone).
+    async function classify(id, version) {
+      const local = store.getProfile(id);
+      const known = state.profiles[id];
+      if (!local) return known ? '' : 'new';
+      if (state.conflicts[id]) return 'conflict';
+      if (!known) return 'conflict';
+      if (version <= known.version) return 'current';
+      return known.hash === await localHash(local) ? 'update' : 'conflict';
+    }
+
+    // One small read (GET /api/v1/version). Profile data is only downloaded for names of brand-new cloud profiles.
+    async function checkRemote() {
+      if (!state.deviceKey) return;
+      const res = await request('GET', '/api/v1/version', { auth: true });
+      if (res.status !== 200 || !res.data || !Array.isArray(res.data.profiles)) throw failure(res);
+      lastCheckAt = now();
+      const found = [];
+      for (const c of res.data.profiles) {
+        if (!c || typeof c.id !== 'string' || !ID_RE.test(c.id) || !Number.isInteger(c.version) || c.version < 1) continue;
+        const kind = await classify(c.id, c.version);
+        if (kind === 'new' || kind === 'update' || kind === 'conflict') found.push({ id: c.id, kind, version: c.version, updatedAt: Number(c.updatedAt) || 0 });
+      }
+      let names = {};
+      if (found.some(f => f.kind === 'new')) {
+        const all = await request('GET', '/api/v1/profiles', { auth: true });
+        if (all.status === 200 && all.data && Array.isArray(all.data.profiles)) {
+          all.data.profiles.forEach(p => { if (p && p.profile && typeof p.profile.id === 'string') names[p.profile.id] = p.profile; });
+        }
+      }
+      const next = found.map(f => {
+        const local = store.getProfile(f.id);
+        const p = local || names[f.id] || {};
+        return { ...f, name: String(p.name || 'A profile').slice(0, 30), avatar: String(p.icon || p.avatar || '').slice(0, 16) };
+      });
+      const before = canon(getUpdates());
+      pending = next.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      if (canon(getUpdates()) !== before) emitUpdates();
+    }
+
+    // Declines the listed pending updates (all when no list is given) at their current cloud version: nothing changes on
+    // this device, and the same version is not offered again. A newer cloud version is offered again.
+    function declineUpdates(ids) {
+      const only = Array.isArray(ids) ? ids : null;
+      let changed = false;
+      pending.concat(remoteSeen.filter(r => r.kind !== 'current' && !pending.some(u => u.id === r.id))).forEach(u => { if ((!only || only.includes(u.id)) && state.declined[u.id] !== u.version) { state.declined[u.id] = u.version; changed = true; } });
+      if (changed) { saveState(); emitUpdates(); emit(); }
+      return { ok: true };
+    }
+
+    function exclusive(task) {
+      if (restoring || switching) return Promise.resolve({ ok: false, error: 'busy' });
+      const p = (async () => {
+        try { return await task(); } catch (error) { return { ok: false, error: error instanceof Failure ? (error.kind === 'network' ? 'network' : 'server') : 'unexpected' }; }
+      })();
+      restoring = p;
+      p.then(() => { if (restoring === p) restoring = null; schedule(2000); emit(); });
+      return p;
+    }
+
+    function precheck(options, needConfirm) {
+      if (!isParentUnlocked()) return { ok: false, error: 'parent' };
+      if (needConfirm && (!options || options.confirmed !== true)) return { ok: false, error: 'confirm' };
+      if (reason || !state.deviceKey) return { ok: false, error: 'unavailable' };
+      if (!isOnline()) return { ok: false, error: 'offline' };
+      return null;
+    }
+
+    // Lists the profiles in the cloud for a parent to choose from (initial connection or manual restore). Read-only.
+    async function listRemote() {
+      const denied = precheck(null, false);
+      if (denied) return denied;
+      let res;
+      try { res = await request('GET', '/api/v1/profiles', { auth: true }); } catch (error) { return { ok: false, error: 'network' }; }
+      if (res.status !== 200 || !res.data || !Array.isArray(res.data.profiles)) return { ok: false, error: errorFor(res.status) };
+      const local = localProfiles();
+      const profiles = [];
+      for (const c of res.data.profiles) {
+        const p = c && c.profile;
+        if (!p || typeof p.id !== 'string' || !ID_RE.test(p.id) || !Number.isInteger(c.version) || c.version < 1) continue;
+        const name = String(p.name || '').slice(0, 30);
+        const mine = local.find(x => x.id === p.id);
+        profiles.push({
+          id: p.id, name, avatar: String(p.icon || p.avatar || '').slice(0, 16), version: c.version, updatedAt: Number(c.updatedAt) || 0,
+          kind: await classify(p.id, c.version), localExists: !!mine, localName: mine ? mine.name : '',
+          sameName: !mine && local.some(x => x.name.toLowerCase() === name.toLowerCase())
+        });
+      }
+      remoteSeen = profiles;
+      return { ok: true, profiles };
+    }
+
+    // Downloads the chosen cloud profiles into this device. Parent-only, needs { confirmed: true }, and { replaceIds } naming every
+    // profile that already exists here (same id) the parent agreed to replace. All-or-nothing: every profile is downloaded and
+    // validated first; the store then applies them in one save (with its Undo copy). Bookkeeping is written only after that succeeds.
+    function restore(ids, options) {
+      const denied = precheck(options, true);
+      if (denied) return Promise.resolve(denied);
+      const list = [...new Set(Array.isArray(ids) ? ids : [])];
+      if (!list.length || !list.every(id => typeof id === 'string' && ID_RE.test(id))) return Promise.resolve({ ok: false, error: 'empty' });
+      if (isGameActive()) return Promise.resolve({ ok: false, error: 'game' });
+      const replaceIds = Array.isArray(options.replaceIds) ? options.replaceIds : [];
+      return exclusive(async () => {
+        await api.idle();
+        const fetched = [];
+        for (const id of list) {   // download everything before touching anything
+          const res = await request('GET', '/api/v1/profiles/' + encodeURIComponent(id), { auth: true });
+          if (res.status === 404) return { ok: false, error: 'missing' };
+          if (res.status !== 200 || !res.data || !Number.isInteger(res.data.version) || !Number.isInteger(res.data.schema) || !res.data.profile) {
+            return { ok: false, error: res.status === 200 ? 'bad_data' : errorFor(res.status) };
+          }
+          if (res.data.schema > store.SCHEMA) return { ok: false, error: 'schema' };
+          if (res.data.profile.id !== id) return { ok: false, error: 'bad_data' };
+          const parsed = store.parseBackup(JSON.stringify({ app: 'mathQuizBattle', schema: res.data.schema, profiles: [res.data.profile] }));
+          if (parsed.error || parsed.skipped || parsed.profiles.length !== 1 || parsed.profiles[0].id !== id) return { ok: false, error: 'bad_data' };
+          fetched.push({ id, version: res.data.version, profile: parsed.profiles[0], settings: parsed.settings });
+        }
+        const local = localProfiles();
+        const clashes = list.filter(id => local.some(p => p.id === id));
+        if (clashes.some(id => !replaceIds.includes(id))) return { ok: false, error: 'replace', ids: clashes.filter(id => !replaceIds.includes(id)) };
+        if (local.length + list.length - clashes.length > store.MAX_PROFILES) return { ok: false, error: 'full' };
+        if (!isParentUnlocked()) return { ok: false, error: 'parent' };
+        if (isGameActive()) return { ok: false, error: 'game' };   // a game may have started while downloading
+        const result = store.applyBackup({ profiles: fetched.map(f => f.profile), skipped: 0, settings: fetched[0].settings }, 'merge');
+        if (!result || result.imported !== true) return { ok: false, error: result && result.denied ? 'parent' : 'storage' };
+        for (const f of fetched) {
+          const mine = store.getProfile(f.id);
+          if (!mine) continue;
+          state.profiles[f.id] = { version: f.version, hash: await localHash(mine) };   // what is stored now == what the cloud holds: no upload, no false conflict
+          delete state.conflicts[f.id];
+          delete state.declined[f.id];
+        }
+        state.lastError = '';
+        saveState();
+        pending = pending.filter(u => !list.includes(u.id));
+        emitUpdates();
+        return { ok: true, restored: fetched.length, replaced: result.replaced, renamed: result.renamed };
+      });
+    }
+
+    // Conflict choice "keep this device's data": uploads the local profile over the cloud copy, on purpose, after a parent confirmed.
+    function keepLocal(id, options) {
+      const denied = precheck(options, true);
+      if (denied) return Promise.resolve(denied);
+      if (typeof id !== 'string' || !ID_RE.test(id) || !store.getProfile(id)) return Promise.resolve({ ok: false, error: 'missing' });
+      return exclusive(async () => {
+        await api.idle();
+        const cur = await request('GET', '/api/v1/profiles/' + encodeURIComponent(id), { auth: true });
+        let baseVersion = 0;
+        if (cur.status === 200 && cur.data && Number.isInteger(cur.data.version)) baseVersion = cur.data.version;
+        else if (cur.status !== 404) return { ok: false, error: errorFor(cur.status) };
+        const mine = store.getProfile(id);
+        if (!mine) return { ok: false, error: 'missing' };
+        const snapshot = clone(mine);
+        const hash = await localHash(snapshot);
+        const res = await request('PUT', '/api/v1/profiles/' + encodeURIComponent(id), { auth: true, body: JSON.stringify({ baseVersion, schema: store.SCHEMA, profile: snapshot }) });
+        if (res.status === 200 && res.data && Number.isInteger(res.data.version)) {
+          record(id, res.data.version, hash);
+          delete state.conflicts[id];
+          delete state.declined[id];
+          saveState();
+          pending = pending.filter(u => u.id !== id);
+          emitUpdates();
+          return { ok: true };
+        }
+        if (res.status === 409) return { ok: false, error: 'changed' };   // the cloud changed again meanwhile: look again
+        if (res.status === 400 || res.status === 413 || res.status === 422) return { ok: false, error: 'refused' };
+        return { ok: false, error: errorFor(res.status) };
+      });
+    }
+
     // ---------- scheduling ----------
     const active = () => started && !reason && !halted && prefOn();
     function schedule(afterMs) {
@@ -230,9 +430,11 @@
 
     async function cycle() {
       firstDirtyAt = 0;
+      if (restoring) return;   // a restore is changing local data: uploads restart when it ends
       try {
         if (!isOnline()) { state.lastError = MESSAGES.offline; saveState(); return; }   // the 'online' event restarts it
         await backupAll();
+        if (wantCheck) { await checkRemote(); wantCheck = false; }   // after the uploads, so a both-sides change is already marked as a conflict
         failures = 0;
         notBefore = 0;
         state.lastError = '';
@@ -260,6 +462,12 @@
       return running;
     }
 
+    function checkSoon(ms) { if (!active()) return; wantCheck = true; schedule(ms); }
+    function startPolling() {
+      if (!pollMs) return;
+      pollTimer = setT(() => { pollTimer = null; checkSoon(0); startPolling(); }, pollMs);
+    }
+
     function start() {
       if (started) return api;
       started = true;
@@ -271,8 +479,10 @@
       }
       if (!reason) {
         store.onChange(() => schedule(DEBOUNCE_MS));
-        if (deps.onOnline) deps.onOnline(() => { if (halted) return; failures = 0; notBefore = 0; schedule(2000); });
-        schedule(START_DELAY_MS);
+        if (deps.onOnline) deps.onOnline(() => { if (halted) return; failures = 0; notBefore = 0; checkSoon(2000); });
+        if (deps.onVisible) deps.onVisible(() => { if (now() - lastCheckAt >= VISIBLE_GAP_MS) checkSoon(1000); });
+        startPolling();
+        checkSoon(START_DELAY_MS);   // first backup pass and first update check shortly after the page loads
       }
       emit();
       return api;
@@ -285,7 +495,7 @@
       on = !!on;
       if (!storage || !savePref(on)) return { ok: false, error: 'storage' };   // not saved: nothing changed
       if (!on) { if (timer !== null) { clearT(timer); timer = null; } firstDirtyAt = 0; }
-      else { halted = ''; failures = 0; notBefore = 0; schedule(2000); }
+      else { halted = ''; failures = 0; notBefore = 0; checkSoon(2000); }
       emit();
       return { ok: true, enabled: on };
     }
@@ -332,8 +542,10 @@
         await api.idle();   // an upload already on the wire finishes against the old key first
         const old = state;
         state = { ...emptyState(), deviceKey: checked.key };   // versions and hashes belonged to the old cloud space
+        pending = [];
         if (!saveState()) { state = old; if (wasOn) savePref(true); emit(); return { ok: false, error: 'storage' }; }
         halted = ''; failures = 0; notBefore = 0;
+        emitUpdates();
         emit();
         return { ok: true, profiles: checked.profiles };
       } finally {
@@ -342,8 +554,11 @@
     }
 
     const api = {
-      start, getStatus, setEnabled, revealKey, checkKey, connectKey,
+      start, getStatus, setEnabled, revealKey, checkKey, connectKey, listRemote, restore, keepLocal, getUpdates, declineUpdates,
       onStatus(fn) { if (typeof fn === 'function') listeners.push(fn); },
+      onUpdates(fn) { if (typeof fn === 'function') updateListeners.push(fn); },
+      // Asks the cloud for updates now (the app calls this when it becomes visible; tests call it directly).
+      checkNow() { checkSoon(0); },
       // Resolves when no upload is in progress (for tests).
       async idle() { while (running) await running; }
     };
@@ -363,6 +578,8 @@
       now: () => Date.now(),
       isOnline: () => !root.navigator || root.navigator.onLine !== false,
       onOnline: (fn) => root.addEventListener('online', fn),
+      onVisible: (fn) => { if (root.document) root.document.addEventListener('visibilitychange', () => { if (!root.document.hidden) fn(); }); },
+      isGameActive: () => !!(root.MQGame && root.MQGame.isActive()),
       isParentUnlocked: () => !!(root.MQParent && root.MQParent.isUnlocked()),
       origin: root.location && root.location.origin,
       subtle: root.crypto && root.crypto.subtle

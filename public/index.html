@@ -20,6 +20,13 @@
       <span>A new version of the game is ready.</span>
       <button id="updateReload" class="secondary-button small" type="button">Reload</button>
     </div>
+    <div id="cloudUpdateBanner" class="update-banner hidden" role="status">
+      <span id="cloudUpdateText"></span>
+      <span class="banner-actions">
+        <button id="cloudBannerDownload" class="secondary-button small" type="button">Download updates</button>
+        <button id="cloudBannerLater" class="secondary-button small" type="button">Not now</button>
+      </span>
+    </div>
     <header class="topbar">
       <div>
         <p class="eyebrow">LOCAL MULTIPLAYER</p>
@@ -234,7 +241,7 @@
         <button id="installButton" class="primary-button compact hidden" type="button">Install app</button>
       </div>
       <div id="cloudStatus" class="setting-block">
-        <p class="setting-title">Cloud backup</p>
+        <p class="setting-title">Cloud backup and sync</p>
         <dl class="cloud-status">
           <div><dt>Cloud backup</dt><dd id="cloudEnabled"></dd></div>
           <div><dt>This device</dt><dd id="cloudDevice"></dd></div>
@@ -244,10 +251,13 @@
         <div class="backup-actions">
           <button id="cloudToggle" class="secondary-button small hidden" type="button" role="switch" aria-checked="true">Turn off</button>
         </div>
-        <p class="setting-help">Profiles and progress are copied automatically to a private cloud backup for this device. The game works offline and never waits for it. Turning backup off keeps everything on this device and in the cloud.</p>
+        <p class="setting-help">Profiles and progress are copied automatically to a private cloud space. Other devices using the same key can see these updates and, after a parent confirms, download them. Nothing on this device is replaced without a parent's choice. The game works offline and never waits for it. Turning backup off keeps everything on this device and in the cloud.</p>
+        <p id="cloudUpdatesInfo" class="setting-help" role="status"></p>
         <div id="cloudKeyActions" class="backup-actions hidden">
           <button id="cloudShowKeyButton" class="secondary-button small" type="button">🔒 Show device key</button>
           <button id="cloudConnectButton" class="secondary-button small" type="button">🔒 Use another key</button>
+          <button id="cloudReviewButton" class="secondary-button small hidden" type="button">🔒 Review cloud updates</button>
+          <button id="cloudRestoreButton" class="secondary-button small" type="button">🔒 Restore from cloud</button>
         </div>
         <div id="cloudParent" class="bank-parent bank-lock hidden"></div>
         <p id="cloudKeyMessage" class="setting-help hidden" role="status"></p>
