@@ -4,6 +4,7 @@ No framework. Plain Node scripts in `tests/`. Install once: `npm install` (only 
 
 | Command | Speed | What it proves |
 |---|---|---|
+| `npm run test:profiledelete` | ~2 s | In jsdom: profile Delete asks the typed parent question (shared `MQParent`), wrong answer/cancel/closing the window change nothing, final confirmation lists what is removed, only the chosen profile is deleted, lock closes afterwards. |
 | `npm run test:parent` | instant | Unit checks of `parent.js` with a fake clock and storage: short quadratic/probability questions recomputed from their text, typed answer only (no options), wrong/right answers, new question per attempt, 3 failures → 30 s cooldown (also after refresh and after lock/reopen), success resets the counter, unlock never stored. |
 | `npm run test:report` | instant | `report.js` and its window: parent gate (locked, wrong answer, no parent module), statistics recomputed by hand, per-profile separation, empty / summary-only / damaged history, CSV escaping and round trip through an independent parser, filename, schema 1 and `played` backup compatibility, and the UI in jsdom (opens locked, profile switch, CSV download, re-lock on close). |
 | `npm run test:trophies` | instant | Unit checks of `trophies.js` (targets table, 3 trophies per level, thresholds, streak reset, no duplicates, validation) and of trophy progress through `store.js` (per-profile separation, persistence, backup export/import, schema 1 data). |
