@@ -10,7 +10,7 @@
   const $ = (id) => document.getElementById(id);
   let lastFocus = null;
   let expandedId = null;
-  let pendingDeleteId = null;
+  let deleteFlow = false;   // true while the parent question / final confirmation for a profile deletion is open
   let chosenAvatar = Store.AVATARS[0];
 
   const api = {
@@ -104,14 +104,14 @@
 
   function wireModal(id, openButtonId, closeButtonId) {
     $(openButtonId).addEventListener('click', () => {
-      if (id === 'profilesModal') { hideBackupParent(); pendingDeleteId = null; profileListMessage(''); renderProfiles(); }
+      if (id === 'profilesModal') { hideBackupParent(); hideDeleteParent(); profileListMessage(''); renderProfiles(); }
       if (id === 'settingsModal') settingsMessage(true);
       if (id === 'achievementsModal') openAchievements();
       if (id === 'bankModal') openBank();
       if (id === 'reportModal') openReport();
       openModal(id);
     });
-    $(closeButtonId).addEventListener('click', () => closeModal(id));
+    $(closeButtonId).addEventListener('click', () => { if (id === 'profilesModal') hideDeleteParent(); closeModal(id); });
     $(id).addEventListener('click', (event) => { if (event.target === $(id)) closeModal(id); });
   }
 
@@ -142,6 +142,62 @@
     refreshBackupButtons();
   }
 
+  // Deleting a profile is parent-only: the same typed parent question as the Screen-time Bank (renderParentChallenge,
+  // MQParent), then a final confirmation. Cancelling at either step changes nothing. The Store re-checks the verification.
+  let stopDeleteParentTimer = () => {};
+  function hideDeleteParent() {
+    stopDeleteParentTimer();
+    stopDeleteParentTimer = () => {};
+    const host = $('deleteParent');
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (deleteFlow) { deleteFlow = false; Parent.lock(); }   // one verification per deletion
+  }
+
+  function askParentToDelete(profile) {
+    hideDeleteParent();
+    profileListMessage('');
+    Parent.lock();   // always a fresh question, even if the Screen-time Bank was unlocked earlier
+    deleteFlow = true;
+    const host = $('deleteParent');
+    const body = element('div');
+    const cancel = element('button', 'secondary-button small', 'Cancel');
+    cancel.type = 'button';
+    cancel.id = 'deleteCancelButton';
+    cancel.addEventListener('click', hideDeleteParent);
+    host.append(body, cancel);
+    host.classList.remove('hidden');
+    stopDeleteParentTimer = renderParentChallenge(body, {
+      prefix: 'deleteParent',
+      help: `Parent verification is needed to delete ${profile.name}. Answer this quick question to continue.`,
+      onUnlocked: () => showDeleteConfirm(body, profile)
+    });
+  }
+
+  function showDeleteConfirm(body, profile) {
+    body.innerHTML = '';
+    body.append(element('p', 'setting-title', `⚠️ Delete ${profile.name} permanently?`));
+    body.append(element('p', 'setting-help', 'This cannot be undone. Deleting this profile permanently removes:'));
+    const list = element('ul', 'setting-help');
+    ['Profile data', 'Quiz progress', 'Stickers and achievements', 'Trophies', 'Screen-time rewards and balances']
+      .forEach(text => list.append(element('li', '', text)));
+    body.append(list);
+    const confirm = element('button', 'secondary-button small danger', 'Delete permanently');
+    confirm.type = 'button';
+    confirm.id = 'deleteConfirmButton';
+    confirm.addEventListener('click', () => {
+      confirm.disabled = true;
+      const result = Store.deleteProfile(profile.id);
+      hideDeleteParent();
+      if (result.denied) { profileListMessage(result.error); return; }
+      if (expandedId === profile.id) expandedId = null;
+      api.refreshProfileSelects();
+      renderProfiles();
+      profileListMessage(result.saved ? '' : 'The profile was deleted, but this browser would not save the change, so it may come back when the page is reloaded.');
+    });
+    body.append(confirm);
+  }
+
   function profileCard(profile) {
     const card = element('article', 'profile-card');
     const head = element('div', 'profile-head');
@@ -159,17 +215,9 @@
     details.type = 'button';
     details.setAttribute('aria-expanded', String(expandedId === profile.id));
     details.addEventListener('click', () => { expandedId = expandedId === profile.id ? null : profile.id; renderProfiles(); });
-    const del = element('button', 'secondary-button small danger', pendingDeleteId === profile.id ? 'Tap again to delete' : 'Delete');
+    const del = element('button', 'secondary-button small danger', 'Delete');
     del.type = 'button';
-    del.addEventListener('click', () => {
-      if (pendingDeleteId !== profile.id) { pendingDeleteId = profile.id; renderProfiles(); return; }
-      const result = Store.deleteProfile(profile.id);
-      pendingDeleteId = null;
-      if (expandedId === profile.id) expandedId = null;
-      api.refreshProfileSelects();
-      renderProfiles();
-      profileListMessage(result.saved ? '' : 'The profile was deleted, but this browser would not save the change, so it may come back when the page is reloaded.');
-    });
+    del.addEventListener('click', () => askParentToDelete(profile));
     actions.append(details, del);
     head.append(actions);
     card.append(head);

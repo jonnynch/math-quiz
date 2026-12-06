@@ -185,8 +185,13 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   }
   ok(d.querySelector('.detail-list').textContent.length>0,'recent games listed');
   const delBtn=()=>[...d.querySelectorAll('.profile-card .secondary-button.danger')][1];
-  click(delBtn()); ok(delBtn().textContent.includes('again'),'delete asks for a second tap');
-  click(delBtn()); ok(store().profiles.length===1&&$('profile1').options.length===2,'profile deleted after second tap; selectors updated');
+  const deleteViaParent=(btn)=>{ // parent question (typed answer), then the final confirmation
+    click(btn); $('deleteParentAnswer').value=solveParent($('deleteParentChallenge').textContent);
+    click(d.querySelector('#deleteParent .primary-button')); click($('deleteConfirmButton'));
+  };
+  click(delBtn()); ok(!$('deleteParent').classList.contains('hidden')&&store().profiles.length===2,'delete asks the parent question first and deletes nothing yet');
+  click($('deleteCancelButton'));
+  deleteViaParent(delBtn()); ok(store().profiles.length===1&&$('profile1').options.length===2,'profile deleted after parent verification and confirmation; selectors updated');
   click($('profilesClose'));
 
   // ---- backup: copy text, import (merge / replace / undo), error messages
@@ -237,7 +242,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   w.Storage.prototype.setItem=function(){ throw new Error('QuotaExceededError'); };
   const delFailBtn=()=>[...d.querySelectorAll('.profile-card .secondary-button.danger')][0];
   const profilesBeforeFail=store().profiles.length;
-  click(delFailBtn()); click(delFailBtn());
+  deleteViaParent(delFailBtn());
   ok(!$('profileListMessage').classList.contains('hidden')&&$('profileListMessage').textContent.includes('would not save'),'deleting a profile shows a warning when the browser cannot save');
   ok($('profile1').options.length===profilesBeforeFail,'the profile is removed from the selectors for this session');
   w.Storage.prototype.setItem=realSetItem;

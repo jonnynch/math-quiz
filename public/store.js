@@ -516,7 +516,10 @@
       profile.schoolGrade = grade;
       return { schoolGrade: grade, saved: save() };
     },
+    // Parent-only: needs a successful parent verification (see parent.js). Checked here, not just in the UI.
     deleteProfile(id) {
+      const denied = parentDenied('Parent verification is needed to delete a profile.');
+      if (denied) return { ...denied, deleted: false };
       const before = data.profiles.length;
       data.profiles = data.profiles.filter(p => p.id !== id);
       const deleted = data.profiles.length !== before;

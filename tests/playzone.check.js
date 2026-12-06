@@ -401,7 +401,7 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
     ok(detailsOf('Neo').includes('410 ms')&&detailsOf('Neo').includes('score: 9'),'Profile Details: a worse result does not replace the record');
     const saved=store().profiles; const sv=(n)=>saved.find(p=>p.name===n).playzone;
     ok(sv('Kid').reactionBest===300&&sv('Kid').balloonBest===17&&sv('Sis').reactionBest===250&&sv('Neo').reactionBest===410&&sv('Neo').balloonBest===9,'Profile Details: the records are stored in the existing profile storage (survive refresh and restart)');
-    w.MQStore.deleteProfile(neoP.id);
+    w.MQParent.submit(solveParent(w.MQParent.current().text)); w.MQStore.deleteProfile(neoP.id); w.MQParent.lock();
     w.MQMenus.refreshProfileSelects();
   }
   // the Playzone menu still shows its own personal bests

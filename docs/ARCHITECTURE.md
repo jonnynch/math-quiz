@@ -140,7 +140,7 @@ Opened from the top-level **Playzone** navigation item (alongside Quiz and Paren
 
 ## Menus (`menus.js`)
 - Settings: `.seg-button[data-setting][data-value]` → `MQStore.setSetting` → `html[data-palette]`, `html[data-text]`, `html[data-read-aloud]`. `readAloud` and `sound` are additive settings (no schema bump; missing/invalid values become `off`). A 🔊 Listen button is built on every board when `speechSynthesis` exists and shown only while read-aloud is on; with read-aloud on, Solo Age 2–6 also reads each new question once. Speech never describes the pictures (it would give away the answer) and never delays the next question.
-- Profiles window: list, expandable details (sticker book, best timed scores, last 5 games), two-step delete ("Tap again to delete"), add form with avatar picker. Rebuilds with `textContent` only.
+- Profiles window: list, expandable details (sticker book, best timed scores, last 5 games), parent-verified delete (typed parent question, then a final permanent-deletion confirmation; `Store.deleteProfile` is parent-only), add form with avatar picker. Rebuilds with `textContent` only.
 - Escape or a backdrop tap closes a window; `body.modal-open` stops background scrolling.
 
 ### Whack-a-Mole (`pz-whack.js`)
