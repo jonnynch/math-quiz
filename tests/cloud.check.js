@@ -89,10 +89,10 @@ function fakeD1() {
     };
     dev.load();
     names.forEach(n => dev.S.addProfile(n, '🦊'));
-    dev.cloud = () => Cloud.create({
+    dev.cloud = (extra = {}) => Cloud.create({
       store: dev.S, storage: ls, fetch: srv.fetch, setTimeout: setT, clearTimeout: clearT, now: () => clock.t,
       isOnline: () => srv.online, onOnline: (fn) => srv.onlineHandlers.push(fn),
-      origin: dev.origin, allowedOrigin: ORIGIN, apiBase: 'https://api.example.test', subtle: globalThis.crypto.subtle
+      origin: dev.origin, allowedOrigin: ORIGIN, apiBase: 'https://api.example.test', subtle: globalThis.crypto.subtle, ...extra
     });
     dev.state = () => JSON.parse(mem[Cloud.STATE_KEY] || 'null');
     return dev;
@@ -288,6 +288,143 @@ function fakeD1() {
   ok(!logs.some(l => /mqk_[A-Za-z0-9_-]{43}/.test(l)), 'no device key appears in any console output');
 
   // =========================================================================
+  // 7b. Backup On/Off and device key management (parent-only)
+  // =========================================================================
+  {
+    const sv = newCloudServer();
+    const parent = { on: false };
+    const asParent = { isParentUnlocked: () => parent.on };
+    const d = newDevice(sv, { names: ['Ann', 'Bo'] });
+    const annId = profileId(d, 'Ann');
+    const use = (dev) => { globalThis.localStorage = dev.ls; };   // store.js writes to the global localStorage: point it at the device being changed
+    let c = d.cloud(asParent);
+    c.start();
+    ok(c.getStatus().backupOn === true && c.getStatus().enabled && !d.mem[Cloud.PREF_KEY], 'backup defaults to ON (nothing stored yet)');
+    await advance(6000, c);
+    const keyA = d.state().deviceKey;
+    const posts = () => sv.calls.filter(x => x.method === 'POST').length;
+    ok(KEY_RE.test(keyA) && sv.puts().length === 2, 'default ON: the device registered and both profiles were backed up');
+
+    const e = newDevice(sv, { names: ['Zoe'] });   // a second device = a second cloud data space
+    const ce = e.cloud(); ce.start(); await advance(6000, ce);
+    const keyB = e.state().deviceKey;
+    const zoeId = profileId(e, 'Zoe');
+
+    // OFF stops uploads; nothing is deleted or re-registered
+    const lastOk = c.getStatus().lastBackupAt;
+    const annCloud = JSON.stringify(await sv.read(keyA, annId));
+    ok(c.setEnabled(false).ok && !c.getStatus().enabled && c.getStatus().backupOn === false && c.getStatus().reason === 'user', 'OFF: status shows backup off');
+    sv.calls.length = 0;
+    use(d);
+    d.S.recordPlayzone(d.S.getProfile(annId), 'balloon', 77);
+    await advance(300000, c);
+    ok(sv.calls.length === 0 && c.getStatus().lastBackupAt === lastOk && !c.getStatus().pending, 'OFF: no request at all, last successful backup time kept');
+    ok(d.state().deviceKey === keyA && JSON.stringify(await sv.read(keyA, annId)) === annCloud && d.S.getProfile(annId).playzone.balloonBest === 77, 'OFF: device key, cloud data and local data are all kept');
+
+    // the choice survives a restart; ON resumes with the same key
+    d.load(); c = d.cloud(asParent); c.start();
+    ok(c.getStatus().backupOn === false, 'the OFF choice is remembered after a restart');
+    await advance(30000, c);
+    ok(sv.calls.length === 0, 'restarted while OFF: still no request');
+    sv.calls.length = 0;
+    ok(c.setEnabled(true).ok && c.getStatus().enabled, 'ON again');
+    await advance(3000, c);
+    ok(sv.puts().length === 1 && (await sv.read(keyA, annId)).profile.playzone.balloonBest === 77, 'ON resumes: the change made while off is uploaded');
+    ok(posts() === 0 && d.state().deviceKey === keyA, 'ON does not register the device again: same key');
+
+    // the choice is only changed when it can be saved
+    const f = newDevice(sv, { names: ['Fy'], failKey: Cloud.PREF_KEY });
+    const fc = f.cloud(); fc.start();
+    ok(fc.setEnabled(false).ok === false && fc.getStatus().backupOn === true, 'if the browser cannot save the choice, it is reported and nothing changes');
+
+    // OFF while an upload is on the wire: that upload finishes, nothing new starts
+    {
+      const s2 = newCloudServer();
+      const g = newDevice(s2, { names: ['P1', 'P2'] });
+      let holding = true, started = false, release;
+      const held = new Promise(r => { release = r; });
+      const gated = async (u, i) => { if (i.method === 'PUT' && holding) { holding = false; started = true; await held; } return s2.fetch(u, i); };
+      const gc = g.cloud({ fetch: gated }); gc.start();
+      const adv = advance(6000, gc);
+      for (let i = 0; i < 500 && !started; i++) await new Promise(r => setImmediate(r));
+      ok(started, 'an upload is on the wire');
+      gc.setEnabled(false);
+      release();
+      await adv; await gc.idle();
+      ok(s2.puts().length === 1 && Object.keys(g.state().profiles).length === 1 && gc.getStatus().lastBackupAt > 0, 'OFF during an upload: it finishes and is recorded; the next profile is not sent');
+      gc.setEnabled(true);
+      await advance(3000, gc);
+      ok(s2.puts().length === 2 && Object.keys(s2.versions()).length === 2, 'ON resumes with the profile that was not sent');
+    }
+
+    // parent verification is required for every key control
+    sv.calls.length = 0;
+    const stateBefore = d.mem[Cloud.STATE_KEY];
+    const denied = [c.revealKey(), await c.checkKey(keyB), await c.connectKey(keyB, { confirmed: true })];
+    ok(denied.every(r => r.ok === false && r.error === 'parent') && !JSON.stringify(denied).includes('mqk_'), 'without parent verification the key is not shown and cannot be checked or changed');
+    ok(sv.calls.length === 0 && d.mem[Cloud.STATE_KEY] === stateBefore, 'without parent verification there is no request and nothing changes');
+    parent.on = true;
+    ok(c.revealKey().key === keyA, 'with parent verification the current key can be viewed');
+
+    // invalid keys are rejected and change nothing
+    const localBefore = d.mem[LOCAL_KEY];
+    const unknown = 'mqk_' + 'A'.repeat(43);
+    sv.calls.length = 0;
+    ok((await c.checkKey('not-a-key')).error === 'invalid' && (await c.checkKey('  ')).error === 'invalid' && (await c.checkKey(keyA)).error === 'same' && sv.calls.length === 0, 'malformed or current keys are rejected without asking the cloud');
+    ok((await c.checkKey(unknown)).error === 'rejected' && (await c.connectKey(unknown, { confirmed: true })).error === 'rejected', 'a well-formed key the cloud does not know is rejected');
+    ok(sv.calls.every(x => x.method === 'GET' && x.path === '/api/v1/version') && d.mem[Cloud.STATE_KEY] === stateBefore && d.mem[LOCAL_KEY] === localBefore && c.getStatus().backupOn, 'rejected key: only read-only checks were sent; key, settings and local data are unchanged');
+
+    // cancelling (a check, or no confirmation) changes nothing
+    const checked = await c.checkKey(keyB);
+    ok(checked.ok === true && checked.profiles === 1, 'a valid key is accepted by the check (read-only)');
+    ok((await c.connectKey(keyB)).error === 'confirm' && (await c.connectKey(keyB, { confirmed: false })).error === 'confirm', 'switching needs explicit confirmation');
+    ok(d.mem[Cloud.STATE_KEY] === stateBefore && d.mem[LOCAL_KEY] === localBefore && sv.puts().length === 0 && c.getStatus().backupOn, 'cancelled: key, bookkeeping, settings and local data are unchanged');
+
+    // successful switch: local data kept, nothing uploaded automatically
+    const zoeCloud = JSON.stringify(await sv.read(keyB, zoeId));
+    const annCloud2 = JSON.stringify(await sv.read(keyA, annId));
+    const sw = await c.connectKey(keyB, { confirmed: true });
+    ok(sw.ok === true && d.state().deviceKey === keyB && c.revealKey().key === keyB, 'the key is changed only after the cloud accepted it');
+    ok(d.mem[LOCAL_KEY] === localBefore && d.S.getProfiles().length === 2, 'switching keeps all local data exactly as it was');
+    ok(c.getStatus().backupOn === false && !c.getStatus().enabled && Object.keys(d.state().profiles).length === 0 && d.state().lastBackupAt === 0, 'after switching, backup is off and the old cloud versions are forgotten');
+    sv.calls.length = 0;
+    use(d);
+    d.S.recordPlayzone(d.S.getProfile(annId), 'balloon', 99);
+    await advance(300000, c);
+    ok(sv.calls.length === 0, 'nothing is uploaded to the new cloud space automatically');
+    ok(JSON.stringify(await sv.read(keyB, zoeId)) === zoeCloud && (await sv.read(keyB, annId)).error === 'profile_not_found' && JSON.stringify(await sv.read(keyA, annId)) === annCloud2, 'both cloud spaces are untouched by switching');
+    c.setEnabled(true);
+    await advance(3000, c);
+    ok(sv.puts().length === 2 && (await sv.read(keyB, annId)).profile.playzone.balloonBest === 99 && posts() === 0, 'only when a parent turns backup on do profiles go to the new space (no new registration)');
+    ok(JSON.stringify(await sv.read(keyA, annId)) === annCloud2 && JSON.stringify(await sv.read(keyB, zoeId)) === zoeCloud, 'the old space and the other device\'s data were not changed');
+
+    // a key that cannot be saved is not switched to
+    const flaky = { ...d.ls, fail: false, setItem(k, v) { if (flaky.fail && k === Cloud.STATE_KEY) throw new Error('quota'); return d.ls.setItem(k, v); } };
+    const fl = d.cloud({ storage: flaky, isParentUnlocked: () => true }); fl.start();
+    fl.setEnabled(true);
+    flaky.fail = true;
+    const keep = d.mem[Cloud.STATE_KEY];
+    ok((await fl.connectKey(keyA, { confirmed: true })).error === 'storage' && d.mem[Cloud.STATE_KEY] === keep && fl.getStatus().backupOn === true, 'if the new key cannot be saved nothing changes and backup stays as it was');
+
+    // an API that cannot check keys fails safely
+    const u = newDevice(sv, { names: ['Uma'] });
+    const cases = [
+      ['404', async () => new Response('{"error":"not_found"}', { status: 404 }), 'unsupported'],
+      ['unknown shape', async () => new Response('{}', { status: 200 }), 'unsupported'],
+      ['500', async () => new Response('{}', { status: 500 }), 'server'],
+      ['network error', async () => { throw new TypeError('Failed to fetch'); }, 'network'],
+      ['offline', async () => { throw new Error('must not be called'); }, 'offline']
+    ];
+    for (const [label, impl, expected] of cases) {
+      const uc = u.cloud({ fetch: impl, isOnline: () => label !== 'offline', isParentUnlocked: () => true }); uc.start();
+      const before = u.mem[Cloud.STATE_KEY], uLocal = u.mem[LOCAL_KEY];
+      const a = await uc.checkKey(keyB), b = await uc.connectKey(keyB, { confirmed: true });
+      ok(a.error === expected && b.error === expected && u.mem[Cloud.STATE_KEY] === before && u.mem[LOCAL_KEY] === uLocal && uc.getStatus().backupOn, `unsupported/failed key check (${label}): reported, nothing changed`);
+    }
+    ok(unhandled === 0, 'no unhandled promise rejections in the key controls');
+  }
+
+  // =========================================================================
   // 8. Parent Area settings: Cloud backup status block (jsdom, real page)
   // =========================================================================
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
@@ -313,6 +450,63 @@ function fakeD1() {
   ok(page.$('cloudEnabled').textContent === 'On (paused)' && page.$('cloudError').textContent === 'None', 'the status block updates live when the status changes');
   ok(!/mqk_/.test(page.$('cloudStatus').textContent) && !page.$('cloudStatus').querySelector('input, textarea'), 'the device key is not shown');
   page.close();
+
+  // ---- Settings: backup switch and parent-only key controls (fake MQCloud, real MQParent) ----
+  {
+    const { solveParent } = require('./parent-solver');
+    const OWN = 'mqk_' + 'C'.repeat(43), NEW = 'mqk_' + 'B'.repeat(43);
+    const calls = [];
+    let on = true, pw = null, checkResult = { ok: true, key: NEW, profiles: 2 };
+    const fake = {
+      getStatus: () => ({ enabled: on, backupOn: on, paused: false, reason: on ? '' : 'user', registered: true, lastBackupAt: 0, error: '', conflicts: 0, pending: false }),
+      onStatus: () => {},
+      setEnabled: (v) => { calls.push('set:' + v); on = v; return { ok: true }; },
+      revealKey: () => { calls.push('reveal'); return pw.MQParent.isUnlocked() ? { ok: true, key: OWN } : { ok: false, error: 'parent' }; },
+      checkKey: async (k) => { calls.push('check:' + k); return checkResult; },
+      connectKey: async (k, o) => { calls.push('connect:' + k + ':' + (o && o.confirmed)); return { ok: true, profiles: 2 }; }
+    };
+    page = await pageWith(w => { pw = w; w.MQCloud = fake; });
+    const $$ = page.$;
+    const tick = () => new Promise(r => pw.setTimeout(r, 0));
+    const unlock = () => { $$('cloudParentAnswer').value = solveParent($$('cloudParentChallenge').textContent); [...$$('cloudParent').querySelectorAll('button')].find(b => b.textContent === 'Unlock').click(); };
+    const flow = async (button, key) => { $$(button).click(); unlock(); if (key) { $$('cloudKeyInput').value = key; $$('cloudCheckButton').click(); await tick(); } };
+    $$('settingsButton').click();
+
+    ok($$('cloudToggle').textContent === 'Turn off' && $$('cloudToggle').getAttribute('aria-checked') === 'true', 'Settings: backup switch shows ON by default');
+    $$('cloudToggle').click();
+    ok(calls.join() === 'set:false' && $$('cloudToggle').textContent === 'Turn on' && $$('cloudToggle').getAttribute('aria-checked') === 'false' && $$('cloudEnabled').textContent.startsWith('Off'), 'the switch turns backup off and the status shows it');
+    $$('cloudToggle').click();
+    ok(on === true && $$('cloudToggle').textContent === 'Turn off', 'the switch turns backup on again');
+
+    $$('cloudShowKeyButton').click();
+    ok(!$$('cloudParent').classList.contains('hidden') && !!$$('cloudParentChallenge') && !calls.includes('reveal') && !$$('settingsModal').textContent.includes(OWN), 'Show key: the parent question comes first and the key is not revealed');
+    unlock();
+    ok($$('cloudKeyText') && $$('cloudKeyText').value === OWN && pw.MQParent.isUnlocked() === false, 'after the right answer the key is shown (and the parent lock closes again)');
+    $$('cloudCancelButton').click();
+    ok($$('cloudKeyText') === null && $$('cloudParent').classList.contains('hidden'), 'closing the key view removes the key from the page');
+
+    await flow('cloudConnectButton', NEW);
+    ok(/different cloud data space/.test($$('cloudParent').textContent) && /stays exactly as it is/.test($$('cloudParent').textContent) && /Nothing is uploaded/.test($$('cloudParent').textContent), 'Use another key: the confirmation explains the change and that local data is kept');
+    ok(calls.includes('check:' + NEW) && !calls.some(c => c.startsWith('connect')), 'the key is checked but not switched before confirmation');
+    $$('cloudCancelButton').click();
+    ok(!calls.some(c => c.startsWith('connect')) && $$('cloudParent').classList.contains('hidden') && pw.MQParent.isUnlocked() === false, 'Cancel: nothing was switched and the parent lock is closed');
+
+    checkResult = { ok: false, error: 'rejected' };
+    await flow('cloudConnectButton', NEW);
+    ok(/did not accept/.test($$('cloudConnectMessage').textContent) && !$$('cloudSwitchConfirmButton') && !calls.some(c => c.startsWith('connect')), 'a rejected key shows an error, offers no switch and changes nothing');
+    $$('cloudCancelButton').click();
+
+    checkResult = { ok: true, key: NEW, profiles: 2 };
+    await flow('cloudConnectButton', NEW);
+    $$('cloudSwitchConfirmButton').click();
+    await tick();
+    ok(calls[calls.length - 1] === 'connect:' + NEW + ':true' && /backup is off/i.test($$('cloudKeyMessage').textContent) && $$('cloudParent').classList.contains('hidden') && pw.MQParent.isUnlocked() === false, 'confirming switches with explicit confirmation, says backup is off, and locks the parent area again');
+
+    $$('cloudShowKeyButton').click(); unlock();
+    $$('settingsClose').click();
+    ok($$('cloudKeyText') === null && pw.MQParent.isUnlocked() === false, 'closing Settings hides the key and locks the parent area');
+    page.close();
+  }
 
   // ---- store hook and wiring ----
   const pwaFiles = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8');

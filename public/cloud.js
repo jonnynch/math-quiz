@@ -5,6 +5,7 @@
   'use strict';
 
   const STATE_KEY = 'mathQuizBattle.cloud';   // device key + backup bookkeeping. Separate from the profiles, so exports never contain it.
+  const PREF_KEY = 'mathQuizBattle.cloudPref';   // this device's On/Off choice ({ on: false } = off). Missing or unreadable = ON.
   // The Worker only accepts browser requests from these exact web addresses (APP_ORIGIN in api/wrangler.jsonc); anywhere else backup stays off.
   // Each address has its own localStorage, so production and beta are separate devices with separate cloud backups.
   const APP_ORIGINS = ['https://math.jonchngau.workers.dev', 'https://math-beta.jonchngau.workers.dev'];
@@ -47,6 +48,7 @@
     const clearT = deps.clearTimeout;
     const now = deps.now || Date.now;
     const isOnline = deps.isOnline || (() => true);
+    const isParentUnlocked = deps.isParentUnlocked || (() => false);   // key controls are parent-only: denied unless the caller proves it
     const base = deps.apiBase || API_BASE;
     const allowedOrigins = [].concat(deps.allowedOrigin || APP_ORIGINS);
     const listeners = [];
@@ -60,6 +62,7 @@
     let failures = 0;
     let running = null;
     let again = false;
+    let switching = false;    // a key change is in progress
 
     // ---------- bookkeeping in localStorage (key, versions, hashes; no profile data) ----------
     function loadState() {
@@ -88,17 +91,27 @@
       try { storage.setItem(STATE_KEY, JSON.stringify(state)); return true; } catch (error) { return false; }
     }
 
+    // ---------- the On/Off choice (read from storage each time, so it applies at once, also across tabs) ----------
+    function prefOn() {
+      try { const raw = JSON.parse(storage.getItem(PREF_KEY)); return !(raw && raw.on === false); } catch (error) { return true; }
+    }
+    function savePref(on) {
+      try { storage.setItem(PREF_KEY, JSON.stringify({ on })); return true; } catch (error) { return false; }
+    }
+
     // ---------- status ----------
     const localProfiles = () => { try { return store.getProfiles(); } catch (error) { return []; } };
     function getStatus() {
       const local = localProfiles();
       const conflicts = local.filter(p => state.conflicts[p.id]).length;
       const rejected = local.some(p => state.profiles[p.id] && state.profiles[p.id].rejected);
-      let error = reason ? '' : state.lastError;
-      if (!reason && !error && rejected) error = MESSAGES.rejected;
-      if (!reason && conflicts) error = `The cloud already holds different data for ${conflicts} profile${conflicts === 1 ? '' : 's'}. Backup of ${conflicts === 1 ? 'it is' : 'them is'} stopped so nothing is overwritten.`;
+      const userOn = prefOn();
+      const why = reason || (userOn ? '' : 'user');   // 'user' = a parent turned backup off on this device
+      let error = why ? '' : state.lastError;
+      if (!why && !error && rejected) error = MESSAGES.rejected;
+      if (!why && conflicts) error = `The cloud already holds different data for ${conflicts} profile${conflicts === 1 ? '' : 's'}. Backup of ${conflicts === 1 ? 'it is' : 'them is'} stopped so nothing is overwritten.`;
       return {
-        enabled: !reason, paused: !!halted, reason, registered: !!state.deviceKey,
+        enabled: !why, backupOn: userOn, paused: !!halted, reason: why, registered: !!state.deviceKey,
         lastBackupAt: state.lastBackupAt, error, conflicts, pending: timer !== null || running !== null
       };
     }
@@ -110,7 +123,8 @@
     async function request(method, path, options) {
       const opts = options || {};
       const headers = {};
-      if (opts.auth) headers.Authorization = 'Bearer ' + state.deviceKey;
+      if (opts.key) headers.Authorization = 'Bearer ' + opts.key;   // a key being checked, not yet this device's key
+      else if (opts.auth) headers.Authorization = 'Bearer ' + state.deviceKey;
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       const abortTimer = controller ? setT(() => controller.abort(), TIMEOUT_MS) : null;
@@ -177,6 +191,7 @@
       const snapshot = JSON.parse(JSON.stringify(source));   // exactly what is hashed and sent, even if the game saves meanwhile
       const text = canon(snapshot);
       const hash = await digest(text);
+      if (!prefOn()) return;   // turned off while preparing: send nothing
       const known = state.profiles[id];
       if (known && (known.hash === hash || known.rejected === hash)) return;   // unchanged, or refused before: do not upload again
       const body = JSON.stringify({ baseVersion: known ? known.version : 0, schema: store.SCHEMA, profile: snapshot });
@@ -193,13 +208,16 @@
 
     async function backupAll() {
       const profiles = localProfiles().slice();
-      if (!profiles.length) return;       // nothing to protect yet: do not register a device for an empty app
+      if (!profiles.length || !prefOn()) return;   // nothing to protect yet (do not register a device for an empty app), or backup is off
       await ensureRegistered();
-      for (const profile of profiles) await backupProfile(profile);
+      for (const profile of profiles) {
+        if (!prefOn()) return;   // turned off during this run: the upload already on the wire finishes, nothing new starts
+        await backupProfile(profile);
+      }
     }
 
     // ---------- scheduling ----------
-    const active = () => started && !reason && !halted;
+    const active = () => started && !reason && !halted && prefOn();
     function schedule(afterMs) {
       if (!active()) return;
       const t = now();
@@ -260,8 +278,71 @@
       return api;
     }
 
+    // ---------- parent controls ----------
+    // Turning backup off only stops future uploads: local data, the device key and everything already in the cloud stay.
+    // Turning it on resumes with the same key (no new registration); changes made while off are uploaded then.
+    function setEnabled(on) {
+      on = !!on;
+      if (!storage || !savePref(on)) return { ok: false, error: 'storage' };   // not saved: nothing changed
+      if (!on) { if (timer !== null) { clearT(timer); timer = null; } firstDirtyAt = 0; }
+      else { halted = ''; failures = 0; notBefore = 0; schedule(2000); }
+      emit();
+      return { ok: true, enabled: on };
+    }
+
+    // The key is only ever handed out to a verified parent.
+    function revealKey() {
+      if (!isParentUnlocked()) return { ok: false, error: 'parent' };
+      return state.deviceKey ? { ok: true, key: state.deviceKey } : { ok: false, error: 'none' };
+    }
+
+    // Asks the Worker whether `input` is a working device key. Read-only (GET /api/v1/version); changes nothing here.
+    async function checkKey(input) {
+      if (!isParentUnlocked()) return { ok: false, error: 'parent' };
+      if (reason) return { ok: false, error: 'unavailable' };
+      const key = String(input === undefined || input === null ? '' : input).trim();
+      if (!KEY_RE.test(key)) return { ok: false, error: 'invalid' };
+      if (key === state.deviceKey) return { ok: false, error: 'same' };
+      if (!isOnline()) return { ok: false, error: 'offline' };
+      let res;
+      try { res = await request('GET', '/api/v1/version', { key }); } catch (error) { return { ok: false, error: 'network' }; }
+      if (res.status === 200 && res.data && Number.isInteger(res.data.dataVersion) && Array.isArray(res.data.profiles)) return { ok: true, key, profiles: res.data.profiles.length };
+      if (res.status === 401) return { ok: false, error: 'rejected' };
+      if (res.status === 429) return { ok: false, error: 'busy' };
+      if (res.status === 403) return { ok: false, error: 'unavailable' };
+      if (res.status === 404 || res.status === 405 || res.status === 200) return { ok: false, error: 'unsupported' };   // the Worker cannot check keys
+      return { ok: false, error: 'server' };
+    }
+
+    // Points this device at another cloud data space. Needs a verified parent and explicit { confirmed: true }.
+    // Local profiles are never touched. Nothing is uploaded to the new space: backup is left OFF until a parent turns it on.
+    async function connectKey(input, options) {
+      if (!isParentUnlocked()) return { ok: false, error: 'parent' };
+      if (!options || options.confirmed !== true) return { ok: false, error: 'confirm' };
+      if (switching) return { ok: false, error: 'busy' };
+      switching = true;
+      try {
+        const checked = await checkKey(input);   // validated again right before switching
+        if (!checked.ok) return checked;
+        if (!isParentUnlocked()) return { ok: false, error: 'parent' };
+        const wasOn = prefOn();
+        if (!savePref(false)) return { ok: false, error: 'storage' };
+        if (timer !== null) { clearT(timer); timer = null; }
+        firstDirtyAt = 0;
+        await api.idle();   // an upload already on the wire finishes against the old key first
+        const old = state;
+        state = { ...emptyState(), deviceKey: checked.key };   // versions and hashes belonged to the old cloud space
+        if (!saveState()) { state = old; if (wasOn) savePref(true); emit(); return { ok: false, error: 'storage' }; }
+        halted = ''; failures = 0; notBefore = 0;
+        emit();
+        return { ok: true, profiles: checked.profiles };
+      } finally {
+        switching = false;
+      }
+    }
+
     const api = {
-      start, getStatus,
+      start, getStatus, setEnabled, revealKey, checkKey, connectKey,
       onStatus(fn) { if (typeof fn === 'function') listeners.push(fn); },
       // Resolves when no upload is in progress (for tests).
       async idle() { while (running) await running; }
@@ -269,7 +350,7 @@
     return api;
   }
 
-  const api = { create, STATE_KEY, APP_ORIGINS, API_BASE };
+  const api = { create, STATE_KEY, PREF_KEY, APP_ORIGINS, API_BASE };
   if (typeof window !== 'undefined') {
     let storage = null;
     try { storage = root.localStorage; } catch (error) { /* blocked storage: backup stays off */ }
@@ -282,6 +363,7 @@
       now: () => Date.now(),
       isOnline: () => !root.navigator || root.navigator.onLine !== false,
       onOnline: (fn) => root.addEventListener('online', fn),
+      isParentUnlocked: () => !!(root.MQParent && root.MQParent.isUnlocked()),
       origin: root.location && root.location.origin,
       subtle: root.crypto && root.crypto.subtle
     })).start();

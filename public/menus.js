@@ -76,11 +76,163 @@
     const Cloud = root.MQCloud;
     if (!Cloud || !Cloud.getStatus || !$('cloudEnabled')) return;
     const s = Cloud.getStatus();
-    const off = { origin: 'Off (only on the main game website)', storage: 'Off (this browser cannot keep the device key)' };
+    const off = { origin: 'Off (only on the main game website)', storage: 'Off (this browser cannot keep the device key)', user: 'Off (turned off on this device)' };
     $('cloudEnabled').textContent = s.enabled ? (s.paused ? 'On (paused)' : 'On') : (off[s.reason] || 'Off');
     $('cloudDevice').textContent = s.registered ? 'Registered' : (s.enabled ? 'Not registered yet' : 'Not registered');
     $('cloudLast').textContent = s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString() + (s.pending ? ' (changes waiting)' : '') : (s.pending ? 'Waiting to back up' : 'Never');
     $('cloudError').textContent = s.error || 'None';
+    const toggle = $('cloudToggle');
+    toggle.classList.toggle('hidden', !Cloud.setEnabled);
+    const on = s.backupOn !== false;
+    toggle.setAttribute('aria-checked', String(on));
+    toggle.textContent = on ? 'Turn off' : 'Turn on';
+    $('cloudKeyActions').classList.toggle('hidden', !Cloud.revealKey);
+  }
+
+  // ---------- cloud backup controls ----------
+  // On/Off is a plain setting. Showing or changing the device key is parent-only: the typed parent question first (like
+  // deleting a profile), and cloud.js re-checks the verification. Cancelling or closing Settings changes nothing.
+  const CLOUD_ERRORS = {
+    parent: 'Parent verification is needed first. Nothing was changed.',
+    invalid: 'That is not a device key. A device key starts with mqk_.',
+    rejected: 'The cloud did not accept that key. Nothing was changed.',
+    same: 'That is already this device\'s key. Nothing was changed.',
+    offline: 'You are offline. Nothing was changed.',
+    network: 'Could not reach the cloud. Nothing was changed.',
+    busy: 'The cloud is busy. Please wait a moment. Nothing was changed.',
+    unsupported: 'The cloud service cannot check keys yet, so nothing was changed.',
+    unavailable: 'Cloud backup is not available here. Nothing was changed.',
+    storage: 'This browser would not save the change, so nothing was changed.',
+    server: 'The cloud is not answering. Nothing was changed.',
+    none: 'This device has no key yet. It is created with the first backup.',
+    confirm: 'Please confirm first. Nothing was changed.'
+  };
+  const cloudError = (code) => CLOUD_ERRORS[code] || 'Something went wrong. Nothing was changed.';
+  let cloudFlow = false;
+  let stopCloudParentTimer = () => {};
+
+  function cloudMessage(text, kind) {
+    const node = $('cloudKeyMessage');
+    node.textContent = text;
+    node.classList.toggle('hidden', !text);
+    node.classList.toggle('error', kind === 'error');
+    node.classList.toggle('good', kind === 'good');
+  }
+
+  function hideCloudParent() {
+    stopCloudParentTimer();
+    stopCloudParentTimer = () => {};
+    const host = $('cloudParent');
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (cloudFlow) { cloudFlow = false; Parent.lock(); }   // one verification per key action
+  }
+
+  function askParentForCloud(help, onUnlocked) {
+    hideCloudParent();
+    cloudMessage('');
+    Parent.lock();   // always a fresh question
+    cloudFlow = true;
+    const host = $('cloudParent');
+    const body = element('div');
+    const cancel = element('button', 'secondary-button small', 'Cancel');
+    cancel.type = 'button';
+    cancel.id = 'cloudCancelButton';
+    cancel.addEventListener('click', hideCloudParent);
+    host.append(body, cancel);
+    host.classList.remove('hidden');
+    stopCloudParentTimer = renderParentChallenge(body, { prefix: 'cloudParent', help, onUnlocked: () => onUnlocked(body) });
+  }
+
+  function showCloudKey(body) {
+    const result = root.MQCloud.revealKey();
+    if (!result.ok) { hideCloudParent(); cloudMessage(cloudError(result.error), 'error'); return; }
+    body.innerHTML = '';
+    body.append(element('p', 'setting-title', '🔑 Device key'));
+    body.append(element('p', 'setting-help', 'Anyone with this key can use this cloud backup space. Keep it private and safe.'));
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'cloudKeyText';
+    input.readOnly = true;
+    input.value = result.key;
+    input.setAttribute('aria-label', 'Device key');
+    const copy = element('button', 'primary-button compact', 'Copy key');
+    copy.type = 'button';
+    copy.id = 'cloudCopyKeyButton';
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(input.value); cloudMessage('Device key copied.', 'good'); } catch (error) {
+        input.focus(); input.select(); cloudMessage('Select the key above and copy it.', '');   // no clipboard on plain http://
+      }
+    });
+    body.append(input, copy);
+    Parent.lock();   // the verification is used up; Cancel or closing Settings hides the key
+    cloudFlow = false;
+  }
+
+  function showCloudConnect(body) {
+    body.innerHTML = '';
+    body.append(element('p', 'setting-title', 'Use another device key'));
+    body.append(element('p', 'setting-help', 'Paste a key from another device to use its cloud data space. The key is checked with the cloud first.'));
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'cloudKeyInput';
+    input.maxLength = 60;
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('spellcheck', 'false');
+    input.setAttribute('aria-label', 'Device key to connect to');
+    const check = element('button', 'primary-button compact', 'Check key');
+    check.type = 'button';
+    check.id = 'cloudCheckButton';
+    const note = element('p', 'setting-help error hidden');
+    note.id = 'cloudConnectMessage';
+    note.setAttribute('role', 'alert');
+    body.append(input, check, note);
+    check.addEventListener('click', async () => {
+      check.disabled = true;
+      note.classList.add('hidden');
+      const result = await root.MQCloud.checkKey(input.value);
+      check.disabled = false;
+      if (!result.ok) { note.textContent = cloudError(result.error); note.classList.remove('hidden'); return; }
+      showCloudSwitchConfirm(body, result);
+    });
+  }
+
+  function showCloudSwitchConfirm(body, checked) {
+    body.innerHTML = '';
+    body.append(element('p', 'setting-title', '⚠️ Switch to a different cloud data space?'));
+    body.append(element('p', 'setting-help', `The key works${checked.profiles ? ` (${checked.profiles} profile${checked.profiles === 1 ? '' : 's'} found there)` : ''}. If you continue:`));
+    const list = element('ul', 'setting-help');
+    [
+      'Everything saved on this device stays exactly as it is.',
+      'Nothing is uploaded to the new space automatically. Cloud backup is switched off until you turn it on.',
+      'This device stops using its current key. Make sure the current key is saved if you may want it again.'
+    ].forEach(text => list.append(element('li', '', text)));
+    body.append(list);
+    const confirm = element('button', 'secondary-button small danger', 'Switch cloud data space');
+    confirm.type = 'button';
+    confirm.id = 'cloudSwitchConfirmButton';
+    confirm.addEventListener('click', async () => {
+      confirm.disabled = true;
+      const result = await root.MQCloud.connectKey(checked.key, { confirmed: true });
+      hideCloudParent();
+      renderCloudStatus();
+      if (!result.ok) { cloudMessage(cloudError(result.error), 'error'); return; }
+      cloudMessage('Connected to the new cloud data space. Cloud backup is off. Turn it on when you want this device to back up there.', 'good');
+    });
+    body.append(confirm);
+  }
+
+  function initCloudControls() {
+    const Cloud = root.MQCloud;
+    if (!Cloud || !Cloud.setEnabled) return;
+    $('cloudToggle').addEventListener('click', () => {
+      const result = Cloud.setEnabled(!(Cloud.getStatus().backupOn !== false));
+      cloudMessage(result.ok ? '' : 'This browser would not save the setting, so it was not changed.', 'error');
+      renderCloudStatus();
+    });
+    $('cloudShowKeyButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to see the device key. Answer this quick question to continue.', showCloudKey));
+    $('cloudConnectButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to use another device key. Answer this quick question to continue.', showCloudConnect));
   }
 
   // Shown when the browser refuses to write to its storage (full, blocked, private mode).
@@ -107,6 +259,7 @@
 
   function closeModal(id) {
     if (id === 'bankModal') closeBank();
+    if (id === 'settingsModal') { hideCloudParent(); cloudMessage(''); }
     if (id === 'reportModal') closeReport();
     if (id === 'profilesModal') stopSchoolGradeTimer();
     $(id).classList.add('hidden');
@@ -1210,6 +1363,7 @@
     applySettings();
     renderCloudStatus();
     if (root.MQCloud && root.MQCloud.onStatus) root.MQCloud.onStatus(renderCloudStatus);
+    initCloudControls();
     initBackup();
     initBank();
     wireModal('settingsModal', 'settingsButton', 'settingsClose');

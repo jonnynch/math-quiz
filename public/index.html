@@ -241,7 +241,16 @@
           <div><dt>Last backup</dt><dd id="cloudLast"></dd></div>
           <div><dt>Last error</dt><dd id="cloudError"></dd></div>
         </dl>
-        <p class="setting-help">Profiles and progress are copied automatically to a private cloud backup for this device. The game works offline and never waits for it.</p>
+        <div class="backup-actions">
+          <button id="cloudToggle" class="secondary-button small hidden" type="button" role="switch" aria-checked="true">Turn off</button>
+        </div>
+        <p class="setting-help">Profiles and progress are copied automatically to a private cloud backup for this device. The game works offline and never waits for it. Turning backup off keeps everything on this device and in the cloud.</p>
+        <div id="cloudKeyActions" class="backup-actions hidden">
+          <button id="cloudShowKeyButton" class="secondary-button small" type="button">🔒 Show device key</button>
+          <button id="cloudConnectButton" class="secondary-button small" type="button">🔒 Use another key</button>
+        </div>
+        <div id="cloudParent" class="bank-parent bank-lock hidden"></div>
+        <p id="cloudKeyMessage" class="setting-help hidden" role="status"></p>
       </div>
       <p class="setting-help">Settings are saved on this device.</p>
     </div>
