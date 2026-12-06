@@ -267,6 +267,10 @@ button.sticker.selectable.is-icon { border: 3px solid var(--blue); background: v
 .import-panel { margin-top: 10px; }
 .import-panel label { margin-bottom: 0; }
 .import-preview { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f5f8fc; }
+.cloud-status { margin: 8px 0 0; display: grid; gap: 6px; }
+.cloud-status div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.cloud-status dt { color: var(--muted); font-size: .85rem; }
+.cloud-status dd { margin: 0; font-weight: 700; font-size: .9rem; text-align: right; overflow-wrap: anywhere; }
 .setting-help.good { color: var(--ok-ink); }
 #undoImportButton { margin-top: 8px; }
 

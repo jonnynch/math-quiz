@@ -71,6 +71,18 @@
     });
   }
 
+  // Cloud backup status (read only; cloud.js does the work). Plain text only: the device key is never shown.
+  function renderCloudStatus() {
+    const Cloud = root.MQCloud;
+    if (!Cloud || !Cloud.getStatus || !$('cloudEnabled')) return;
+    const s = Cloud.getStatus();
+    const off = { origin: 'Off (only on the main game website)', storage: 'Off (this browser cannot keep the device key)' };
+    $('cloudEnabled').textContent = s.enabled ? (s.paused ? 'On (paused)' : 'On') : (off[s.reason] || 'Off');
+    $('cloudDevice').textContent = s.registered ? 'Registered' : (s.enabled ? 'Not registered yet' : 'Not registered');
+    $('cloudLast').textContent = s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString() + (s.pending ? ' (changes waiting)' : '') : (s.pending ? 'Waiting to back up' : 'Never');
+    $('cloudError').textContent = s.error || 'None';
+  }
+
   // Shown when the browser refuses to write to its storage (full, blocked, private mode).
   function settingsMessage(saved) {
     const node = $('settingsMessage');
@@ -105,7 +117,7 @@
   function wireModal(id, openButtonId, closeButtonId) {
     $(openButtonId).addEventListener('click', () => {
       if (id === 'profilesModal') { hideBackupParent(); hideDeleteParent(); profileListMessage(''); renderProfiles(); }
-      if (id === 'settingsModal') settingsMessage(true);
+      if (id === 'settingsModal') { settingsMessage(true); renderCloudStatus(); }
       if (id === 'achievementsModal') openAchievements();
       if (id === 'bankModal') openBank();
       if (id === 'reportModal') openReport();
@@ -1196,6 +1208,8 @@
 
   function init() {
     applySettings();
+    renderCloudStatus();
+    if (root.MQCloud && root.MQCloud.onStatus) root.MQCloud.onStatus(renderCloudStatus);
     initBackup();
     initBank();
     wireModal('settingsModal', 'settingsButton', 'settingsClose');

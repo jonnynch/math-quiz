@@ -102,6 +102,7 @@
   const Trophies = root.MQTrophies || (typeof require === 'function' ? require('./trophies.js') : null);
 
   let available = true;
+  const changeListeners = [];   // see onChange(): lets cloud.js hear about every successful save without touching game code
   const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
 
   function defaults() {
@@ -326,11 +327,12 @@
     try {
       root.localStorage.setItem(KEY, JSON.stringify({ schema: SCHEMA, settings: data.settings, profiles: data.profiles }));
       available = true;
-      return true;
     } catch (error) {
       available = false;
       return false;
     }
+    changeListeners.slice().forEach(fn => { try { fn(); } catch (error) { /* a listener must never break saving */ } });
+    return true;
   }
 
   // ---------- screen-time rewards (logic) ----------
@@ -473,6 +475,8 @@
   const api = {
     STICKERS, STICKER_CATEGORIES, STICKER_CATEGORY, AVATARS, MAX_PROFILES, MAX_HISTORY, NAME_LENGTH, SCHEMA,
     isAvailable: () => available,
+    // Calls listener() (no arguments) after every successful save. Used by cloud.js to schedule automatic backups.
+    onChange(listener) { if (typeof listener === 'function') changeListeners.push(listener); },
     getSettings: () => data.settings,
     setSetting(name, value) {
       if (name === 'palette' && PALETTES.includes(value)) data.settings.palette = value;

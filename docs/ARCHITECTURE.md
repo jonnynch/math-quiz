@@ -9,6 +9,7 @@ trophies.js   -> window.MQTrophies    (trophy targets + progress rules; pure; al
 parent.js     -> window.MQParent     (parent verification for the Screen-time Bank; pure; also module.exports)
 report.js     -> window.MQReport     (parent progress report + CSV; pure; also module.exports)
 store.js      -> window.MQStore       (localStorage; also module.exports)
+cloud.js      -> window.MQCloud       (automatic one-way cloud backup; needs only MQStore; also module.exports)
 audio.js      -> window.MQAudio      (read-aloud via speechSynthesis + Web Audio sound effects; both optional, off by default)
 menus.js      -> window.MQMenus       (Settings/Profiles windows + profile <select>s)
 playzone.js   -> window.MQPlayzone    (Playzone shell: menu, start screen, usage sessions, stage; games register themselves)
@@ -107,6 +108,14 @@ Profiles cannot move between browsers, devices or web addresses by themselves (e
 - Merge rules: same `id` → the backup's profile replaces it; same name with a different id → renamed `Name (2)`; stops at 8 profiles and reports how many were skipped. Replace also restores settings; merge does not touch settings.
 - Before any import the current data is copied to `localStorage['mathQuizBattle.backup']`; **Undo last import** restores it.
 - Save failures are surfaced everywhere data is written: `addProfile`, `deleteProfile`, `setSetting`, `applyBackup` and `restoreBackup` report `saved: false` (`applyBackup` is transactional: it aborts if the Undo copy cannot be written, and if the import cannot be saved it restores the data in use and the previous Undo copy, returning `imported: false` and an `error`; `settleRewards` likewise restores the reward state and returns `settled: false, saved: false`) (and `Store.save()` returns `false`). The UI shows a warning in the Profiles window (add / delete / import), in the Settings window (`#settingsMessage`) and on the result screen. The change still applies for the current session; the warning says it will be lost when the page closes. `Store.requestPersistence()` asks the browser not to evict the data (best effort).
+
+## Cloud backup (`cloud.js`)
+- One-way copy of each profile (`PUT /api/v1/profiles/:id`, full profile + `baseVersion`) to the Worker in `api/`. Nothing is restored, local data is never changed, and gameplay never waits for it. App-level settings (palette, text size, reward config) have no API endpoint yet and are not backed up.
+- Only active on the origins in `APP_ORIGINS` (production and `math-beta`, matching the Worker's `APP_ORIGIN` list); previews and localhost stay off without any request. `API_BASE` is the single place for the Worker URL.
+- The device is registered lazily (first run with at least one profile) via `POST /api/v1/devices`; the Worker generates the key. Key, per-profile versions and content hashes live in `localStorage['mathQuizBattle.cloud']`, never in `mathQuizBattle.v1` or exports.
+- `Store.onChange(fn)` fires after each successful save; uploads are debounced (15 s, max wait 2 min), only changed profiles are sent, failures retry with back-off (30 s doubling to 15 min), offline waits for the `online` event.
+- A 409 never overwrites: if the cloud already holds exactly the data being sent (lost reply) the version is adopted, otherwise that profile is marked as a conflict and backup for it stops (shown in Settings). 401/403 pause backup until reload; no silent re-registration.
+- Settings shows a read-only Cloud backup block (on/off, registration, last backup, last error); the key is never shown.
 
 ## Offline and install (`sw.js`, `pwa.js`, `manifest.webmanifest`)
 - Works only in a secure context: `https://` (e.g. Cloudflare) or `http://localhost`. On a plain `http://192.168…` address the service worker cannot register; the game still works online and Settings says why it cannot be installed.

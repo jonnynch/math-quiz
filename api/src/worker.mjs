@@ -221,7 +221,8 @@ export default {
       const origin = request.headers.get('Origin');
       if (origin !== null) {
         if (!env.APP_ORIGIN) throw new HttpError(500, 'not_configured');
-        if (origin !== env.APP_ORIGIN) throw new HttpError(403, 'origin_not_allowed');
+        // APP_ORIGIN is one origin, or several separated by commas (exact matches only).
+        if (!env.APP_ORIGIN.split(',').map(o => o.trim()).includes(origin)) throw new HttpError(403, 'origin_not_allowed');
         cors['Access-Control-Allow-Origin'] = origin;
         cors.Vary = 'Origin';
       }

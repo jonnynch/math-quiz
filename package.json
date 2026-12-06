@@ -5,7 +5,7 @@
   "description": "Static Math Quiz Battle game. Only the tests need npm packages; the game itself has no dependencies.",
   "scripts": {
     "pretest": "node scripts/guard-full-test.js",
-    "test": "npm run test:store && npm run test:parent && npm run test:profiledelete && npm run test:report && npm run test:trophies && npm run test:questions && npm run test:curriculum && npm run test:grade34compare && npm run test:grade5compare && npm run test:grade5arith && npm run test:grade6arith && npm run test:grade6compare && npm run test:grade6ratio && npm run test:grade6algebra && npm run test:grade6probstats && npm run test:illustration && npm run test:toddler && npm run test:age4 && npm run test:age5 && npm run test:age5ui && npm run test:norepeat && npm run test:flow && npm run test:playzone && npm run test:reactiontiming && npm run test:rankings && npm run test:nav && npm run test:balloon && npm run test:whack && npm run test:audio && npm run test:sw && npm run test:api && npm run test:pwa && npm run test:layout",
+    "test": "npm run test:store && npm run test:parent && npm run test:profiledelete && npm run test:report && npm run test:trophies && npm run test:questions && npm run test:curriculum && npm run test:grade34compare && npm run test:grade5compare && npm run test:grade5arith && npm run test:grade6arith && npm run test:grade6compare && npm run test:grade6ratio && npm run test:grade6algebra && npm run test:grade6probstats && npm run test:illustration && npm run test:toddler && npm run test:age4 && npm run test:age5 && npm run test:age5ui && npm run test:norepeat && npm run test:flow && npm run test:playzone && npm run test:reactiontiming && npm run test:rankings && npm run test:nav && npm run test:balloon && npm run test:whack && npm run test:audio && npm run test:sw && npm run test:api && npm run test:cloud && npm run test:pwa && npm run test:layout",
     "test:store": "node tests/store.check.js",
     "test:parent": "node tests/parent.check.js",
     "test:profiledelete": "node tests/profile-delete.check.js",
@@ -37,6 +37,7 @@
     "test:audio": "node tests/audio.check.js",
     "test:sw": "node tests/sw.check.js",
     "test:api": "node tests/api.check.js",
+    "test:cloud": "node tests/cloud.check.js",
     "test:pwa": "node tests/pwa.check.js",
     "test:layout": "node tests/layout-game.check.js && node tests/layout-screens.check.js && node tests/layout-clock.check.js && node tests/layout-tablet.check.js && node tests/layout-age5.check.js && node tests/layout-playzone.check.js"
   },

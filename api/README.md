@@ -1,6 +1,6 @@
 # Math Quiz cloud backup API
 
-Cloudflare Worker (`math-quiz-api`) + D1 (`math-quiz-profiles`). **Not used by the frontend yet**; the app still runs on `localStorage` only. This Worker is deployed separately from the static app: deploying or merging the frontend does not deploy it.
+Cloudflare Worker (`math-quiz-api`) + D1 (`math-quiz-profiles`). The frontend (`public/cloud.js`) uses it for automatic one-way backup only (no restore yet); `localStorage` stays the source of truth. This Worker is deployed separately from the static app: deploying or merging the frontend does not deploy it.
 
 ## Endpoints (`/api/v1`)
 
@@ -27,7 +27,7 @@ Required Cloudflare values:
 
 GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
-`APP_ORIGIN` is set in `api/wrangler.jsonc` (`https://math.jonchngau.workers.dev`); a deploy overwrites a dashboard value with the same name. Only that one origin is allowed, so frontend preview URLs cannot call the API.
+`APP_ORIGIN` is set in `api/wrangler.jsonc` (comma-separated exact origins: `https://math.jonchngau.workers.dev` and `https://math-beta.jonchngau.workers.dev`); a deploy overwrites a dashboard value with the same name. Only those origins are allowed, so frontend preview URLs cannot call the API.
 
 Commands (from the repo root):
 
