@@ -1,0 +1,20 @@
+{
+  // Math Quiz cloud backup API. Deployed separately from the static app (root wrangler.jsonc).
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "math-quiz-api",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-07",
+  "workers_dev": true,
+  "vars": {
+    "APP_ORIGIN": "https://math.jonchngau.workers.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "math-quiz-profiles",
+      // Replace with the existing database's ID (Cloudflare dashboard > D1 > math-quiz-profiles). Not a secret.
+      "database_id": "c1c4685f-5f92-40a0-a6d0-e41beb857ec4",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
