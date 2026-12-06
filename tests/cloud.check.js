@@ -255,10 +255,21 @@ function fakeD1() {
   dev = newDevice(srv, { names: ['Bo'], origin: 'http://localhost:8080' });
   cloud = dev.cloud(); cloud.start();
   await advance(30000, cloud);
-  const beta = newDevice(newCloudServer(), { names: ['Bea'], origin: 'https://math-beta.jonchngau.workers.dev' });
-  const betaCloud = Cloud.create({ store: beta.S, storage: beta.ls, fetch: beta.srv.fetch, setTimeout: setT, clearTimeout: clearT, now: () => clock.t, origin: beta.origin, apiBase: 'https://api.example.test', subtle: globalThis.crypto.subtle });
-  betaCloud.start();
-  ok(betaCloud.getStatus().enabled, 'the math-beta address is an accepted origin by default');
+  // Default allowlist (no allowedOrigin override): exactly the production and beta workers.dev addresses.
+  const PROD_URL = 'https://math.jonchngau.workers.dev', BETA_URL = 'https://math-beta-math.jonchngau.workers.dev';
+  const statusFor = (origin) => {
+    const d = newDevice(newCloudServer(), { names: ['Bea'], origin });
+    const c = Cloud.create({ store: d.S, storage: d.ls, fetch: d.srv.fetch, setTimeout: setT, clearTimeout: clearT, now: () => clock.t, origin, apiBase: 'https://api.example.test', subtle: globalThis.crypto.subtle });
+    c.start();
+    return c.getStatus();
+  };
+  ok(statusFor(PROD_URL).enabled, 'the production address is an accepted origin by default');
+  ok(statusFor(BETA_URL).enabled, 'the math-beta-math address is an accepted origin by default');
+  ['https://math-beta.jonchngau.workers.dev', 'http://math-beta-math.jonchngau.workers.dev', BETA_URL + '.evil.test', 'https://evil-math-beta-math.jonchngau.workers.dev', 'https://other.jonchngau.workers.dev'].forEach(o => {
+    const st = statusFor(o);
+    ok(!st.enabled && st.reason === 'origin', 'unsupported origin ' + o + ' keeps backup off');
+  });
+  ok(JSON.stringify(Cloud.APP_ORIGINS) === JSON.stringify([PROD_URL, BETA_URL]), 'APP_ORIGINS is exactly production + beta');
   const off = cloud.getStatus();
   ok(srv.calls.length === 0 && !off.enabled && off.reason === 'origin' && !dev.mem[Cloud.STATE_KEY], 'on any other web address (preview, localhost) backup is off and makes no request');
 

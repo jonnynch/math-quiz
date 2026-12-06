@@ -162,6 +162,13 @@ function fakeD1() {
   ok((await call('GET', '/api/v1/version', { origin: ORIGIN })).status === 401, 'an allowed origin without a key is still unauthorised (CORS is not authentication)');
   const multi = { DB, APP_ORIGIN: `${ORIGIN}, https://beta.example.test` };
   ok((await call('GET', '/api/v1/version', { key: K, origin: 'https://beta.example.test', e: multi })).headers.get('Access-Control-Allow-Origin') === 'https://beta.example.test' && (await call('GET', '/api/v1/version', { key: K, origin: ORIGIN, e: multi })).status === 200 && (await call('GET', '/api/v1/version', { key: K, origin: 'https://evil.example.test', e: multi })).status === 403, 'APP_ORIGIN may list several exact origins; others are still refused');
+  // Deployed config: api/wrangler.jsonc APP_ORIGIN must list exactly the same origins the app (public/cloud.js) enables backup on.
+  const deployed = { DB, APP_ORIGIN: /"APP_ORIGIN"\s*:\s*"([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, '..', 'api', 'wrangler.jsonc'), 'utf8'))[1] };
+  const appOrigins = require(path.join(__dirname, '..', 'public', 'cloud.js')).APP_ORIGINS;
+  ok(JSON.stringify(deployed.APP_ORIGIN.split(',').map(o => o.trim())) === JSON.stringify(appOrigins), 'wrangler APP_ORIGIN matches the app origin list');
+  for (const o of appOrigins) ok((await call('GET', '/api/v1/version', { key: K, origin: o, e: deployed })).headers.get('Access-Control-Allow-Origin') === o, 'deployed config allows ' + o);
+  ok((await call('GET', '/api/v1/version', { key: K, origin: 'https://math-beta.jonchngau.workers.dev', e: deployed })).status === 403, 'deployed config refuses an unlisted hostname');
+  ok((await call('GET', '/api/v1/version', { origin: appOrigins[1], e: deployed })).status === 401, 'beta origin without a key is still unauthorised');
   const pre = await call('OPTIONS', '/api/v1/profiles/pMia', { origin: ORIGIN });
   ok(pre.status === 204 && /PUT/.test(pre.headers.get('Access-Control-Allow-Methods')) && /Authorization/.test(pre.headers.get('Access-Control-Allow-Headers')), 'preflight from APP_ORIGIN is answered');
   ok((await call('OPTIONS', '/api/v1/profiles/pMia', { origin: 'https://evil.example' })).status === 403, 'preflight from another origin is refused');

@@ -27,7 +27,7 @@ Required Cloudflare values:
 
 GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
-`APP_ORIGIN` is set in `api/wrangler.jsonc` (comma-separated exact origins: `https://math.jonchngau.workers.dev` and `https://math-beta.jonchngau.workers.dev`); a deploy overwrites a dashboard value with the same name. Only those origins are allowed, so frontend preview URLs cannot call the API.
+`APP_ORIGIN` is set in `api/wrangler.jsonc` (comma-separated exact origins: `https://math.jonchngau.workers.dev` and `https://math-beta-math.jonchngau.workers.dev`); a deploy overwrites a dashboard value with the same name. Only those origins are allowed, so frontend preview URLs cannot call the API.
 
 Commands (from the repo root):
 

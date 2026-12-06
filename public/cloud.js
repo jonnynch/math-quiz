@@ -8,7 +8,7 @@
   const PREF_KEY = 'mathQuizBattle.cloudPref';   // this device's On/Off choice ({ on: false } = off). Missing or unreadable = ON.
   // The Worker only accepts browser requests from these exact web addresses (APP_ORIGIN in api/wrangler.jsonc); anywhere else backup stays off.
   // Each address has its own localStorage, so production and beta are separate devices with separate cloud backups.
-  const APP_ORIGINS = ['https://math.jonchngau.workers.dev', 'https://math-beta.jonchngau.workers.dev'];
+  const APP_ORIGINS = ['https://math.jonchngau.workers.dev', 'https://math-beta-math.jonchngau.workers.dev'];
   // Worker `math-quiz-api` (api/wrangler.jsonc, workers_dev) on the same workers.dev account as the app. The one place to change if the API lives elsewhere.
   const API_BASE = 'https://math-quiz-api.jonchngau.workers.dev';
   const KEY_RE = /^mqk_[A-Za-z0-9_-]{43}$/;

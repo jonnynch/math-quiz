@@ -6,7 +6,7 @@
   "compatibility_date": "2026-11-07",
   "workers_dev": true,
   "vars": {
-    "APP_ORIGIN": "https://math.jonchngau.workers.dev,https://math-beta.jonchngau.workers.dev"
+    "APP_ORIGIN": "https://math.jonchngau.workers.dev,https://math-beta-math.jonchngau.workers.dev"
   },
   "d1_databases": [
     {

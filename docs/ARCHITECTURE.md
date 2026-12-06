@@ -111,7 +111,7 @@ Profiles cannot move between browsers, devices or web addresses by themselves (e
 
 ## Cloud backup (`cloud.js`)
 - One-way copy of each profile (`PUT /api/v1/profiles/:id`, full profile + `baseVersion`) to the Worker in `api/`. Nothing is restored, local data is never changed, and gameplay never waits for it. App-level settings (palette, text size, reward config) have no API endpoint yet and are not backed up.
-- Only active on the origins in `APP_ORIGINS` (production and `math-beta`, matching the Worker's `APP_ORIGIN` list); previews and localhost stay off without any request. `API_BASE` is the single place for the Worker URL.
+- Only active on the origins in `APP_ORIGINS` (production and `math-beta-math`, matching the Worker's `APP_ORIGIN` list); previews and localhost stay off without any request. `API_BASE` is the single place for the Worker URL.
 - The device is registered lazily (first run with at least one profile) via `POST /api/v1/devices`; the Worker generates the key. Key, per-profile versions and content hashes live in `localStorage['mathQuizBattle.cloud']`, never in `mathQuizBattle.v1` or exports.
 - `Store.onChange(fn)` fires after each successful save; uploads are debounced (15 s, max wait 2 min), only changed profiles are sent, failures retry with back-off (30 s doubling to 15 min), offline waits for the `online` event.
 - A 409 never overwrites: if the cloud already holds exactly the data being sent (lost reply) the version is adopted, otherwise that profile is marked as a conflict and backup for it stops (shown in Settings). 401/403 pause backup until reload; no silent re-registration.
