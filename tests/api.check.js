@@ -6,6 +6,7 @@ let failures = 0;
 const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) failures++; };
 
 const ORIGIN = 'https://math.example.test';
+const BETA = 'https://math-beta.example.test';
 const logs = [];
 ['log', 'warn', 'error', 'info'].forEach(m => { console[m] = ((orig) => (...a) => { logs.push(a.map(String).join(' ')); if (m === 'log') orig(...a); })(console[m].bind(console)); });
 
@@ -36,6 +37,7 @@ function fakeD1() {
   const worker = (await import(path.join(__dirname, '..', 'api', 'src', 'worker.mjs'))).default;
   const DB = fakeD1();
   const env = { DB, APP_ORIGIN: ORIGIN };
+  const multi = { DB, APP_ORIGIN: ORIGIN + ',' + BETA };
   let ipCounter = 0;
   const newIp = () => `203.0.113.${++ipCounter}`;
 
@@ -163,6 +165,16 @@ function fakeD1() {
   const pre = await call('OPTIONS', '/api/v1/profiles/pMia', { origin: ORIGIN });
   ok(pre.status === 204 && /PUT/.test(pre.headers.get('Access-Control-Allow-Methods')) && /Authorization/.test(pre.headers.get('Access-Control-Allow-Headers')), 'preflight from APP_ORIGIN is answered');
   ok((await call('OPTIONS', '/api/v1/profiles/pMia', { origin: 'https://evil.example' })).status === 403, 'preflight from another origin is refused');
+  for (const o of [ORIGIN, BETA]) {
+    const r = await call('GET', '/api/v1/version', { key: K, origin: o, e: multi });
+    ok(r.status === 200 && r.headers.get('Access-Control-Allow-Origin') === o && r.headers.get('Vary') === 'Origin', 'multi-origin config: ' + o + ' gets exact-origin CORS headers');
+    const p = await call('OPTIONS', '/api/v1/profiles/pMia', { origin: o, e: multi });
+    ok(p.status === 204 && p.headers.get('Access-Control-Allow-Origin') === o && /PUT/.test(p.headers.get('Access-Control-Allow-Methods')) && /Authorization/.test(p.headers.get('Access-Control-Allow-Headers')), 'multi-origin config: preflight from ' + o + ' is answered');
+  }
+  ok((await call('GET', '/api/v1/version', { key: K, origin: 'https://evil.example', e: multi })).status === 403, 'multi-origin config: unknown origin is refused');
+  ok((await call('OPTIONS', '/api/v1/profiles/pMia', { origin: 'https://evil.example', e: multi })).status === 403, 'multi-origin config: preflight from unknown origin is refused');
+  ok((await call('GET', '/api/v1/version', { key: K, origin: BETA + '.evil.example', e: multi })).status === 403, 'multi-origin config: origin matching is exact, not a prefix');
+  ok((await call('GET', '/api/v1/version', { origin: BETA, e: multi })).status === 401, 'multi-origin config: an allowed origin without a key is still unauthorised');
   ok((await call('GET', '/api/v1/version', { key: K, origin: ORIGIN, e: { DB } })).status === 500, 'a browser request fails closed when APP_ORIGIN is not configured');
 
   // --- errors and logging

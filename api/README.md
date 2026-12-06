@@ -14,7 +14,7 @@ Every route except registration needs `Authorization: Bearer <device key>`. The 
 | `GET /profiles/:id` | One profile (`{ version, updatedAt, schema, profile }`). |
 | `PUT /profiles/:id` | Save a **complete** profile: `{ baseVersion, schema, profile }` (`profile` = the `store.js` profile shape). `baseVersion` 0 creates; otherwise it must equal the stored version. Success: `{ id, version, updatedAt, dataVersion }`. Stale base: `409 { error: "version_conflict", currentVersion }`. |
 
-Limits: 1 MB body, 20 profiles per device. Rate limits: 10 registrations/hour/IP, 20 failed key checks/15 min/IP (then 429 for that IP), 120 requests/min/device. Browser requests must come from `APP_ORIGIN` (exact match); other origins get 403. CORS is not authentication.
+Limits: 1 MB body, 20 profiles per device. Rate limits: 10 registrations/hour/IP, 20 failed key checks/15 min/IP (then 429 for that IP), 120 requests/min/device. Browser requests must come from an `APP_ORIGIN` entry (comma-separated list, exact match); other origins get 403. CORS is not authentication.
 
 Not included yet: profile deletion, app settings (`settings.rewards` etc.), key revocation endpoint (`devices.revoked_at` is checked), merging; the frontend must handle 409 by reloading and merging.
 
@@ -27,7 +27,7 @@ Required Cloudflare values:
 
 GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
-`APP_ORIGIN` is set in `api/wrangler.jsonc` (`https://math.jonchngau.workers.dev`); a deploy overwrites a dashboard value with the same name. Only that one origin is allowed, so frontend preview URLs cannot call the API.
+`APP_ORIGIN` is set in `api/wrangler.jsonc` as a comma-separated list: production `https://math.jonchngau.workers.dev` and beta `https://math-beta-math.jonchngau.workers.dev`; a deploy overwrites a dashboard value with the same name. Only these origins are allowed, so other frontend preview URLs cannot call the API.
 
 Commands (from the repo root):
 

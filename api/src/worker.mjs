@@ -216,12 +216,13 @@ export default {
     const cors = {};
     let res;
     try {
-      // Browsers always send Origin on cross-origin requests; only APP_ORIGIN may use this API from a page.
+      // Browsers always send Origin on cross-origin requests; only APP_ORIGIN (one origin, or several comma-separated) may use this API from a page.
       // CORS only stops other sites' scripts: every data route still needs the device key.
       const origin = request.headers.get('Origin');
       if (origin !== null) {
         if (!env.APP_ORIGIN) throw new HttpError(500, 'not_configured');
-        if (origin !== env.APP_ORIGIN) throw new HttpError(403, 'origin_not_allowed');
+        const allowed = String(env.APP_ORIGIN).split(',').map((o) => o.trim()).filter(Boolean);
+        if (!allowed.includes(origin)) throw new HttpError(403, 'origin_not_allowed');
         cors['Access-Control-Allow-Origin'] = origin;
         cors.Vary = 'Origin';
       }
