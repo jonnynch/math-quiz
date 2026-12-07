@@ -1,4 +1,4 @@
-// Math Quiz cloud backup API (Cloudflare Worker + D1). Not used by the frontend yet. See api/README.md.
+// Math Quiz cloud backup API (Cloudflare Worker + D1). Used by public/cloud.js for upload and parent-confirmed download. See api/README.md.
 // Auth: `Authorization: Bearer <device key>`. The device is always derived from the key, never from the request.
 
 const MAX_BODY = 1000000;            // bytes, same cap as a backup file in store.js
@@ -221,8 +221,8 @@ export default {
       const origin = request.headers.get('Origin');
       if (origin !== null) {
         if (!env.APP_ORIGIN) throw new HttpError(500, 'not_configured');
-        const allowed = String(env.APP_ORIGIN).split(',').map((o) => o.trim()).filter(Boolean);
-        if (!allowed.includes(origin)) throw new HttpError(403, 'origin_not_allowed');
+        // APP_ORIGIN is one origin, or several separated by commas (exact matches only).
+        if (!env.APP_ORIGIN.split(',').map(o => o.trim()).includes(origin)) throw new HttpError(403, 'origin_not_allowed');
         cors['Access-Control-Allow-Origin'] = origin;
         cors.Vary = 'Origin';
       }

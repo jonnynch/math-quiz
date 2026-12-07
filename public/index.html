@@ -20,6 +20,13 @@
       <span>A new version of the game is ready.</span>
       <button id="updateReload" class="secondary-button small" type="button">Reload</button>
     </div>
+    <div id="cloudUpdateBanner" class="update-banner hidden" role="status">
+      <span id="cloudUpdateText"></span>
+      <span class="banner-actions">
+        <button id="cloudBannerDownload" class="secondary-button small" type="button">Update now</button>
+        <button id="cloudBannerLater" class="secondary-button small" type="button">Later</button>
+      </span>
+    </div>
     <header class="topbar">
       <div>
         <p class="eyebrow">LOCAL MULTIPLAYER</p>
@@ -233,6 +240,29 @@
         <p id="installIos" class="setting-help hidden"></p>
         <button id="installButton" class="primary-button compact hidden" type="button">Install app</button>
       </div>
+      <div id="cloudStatus" class="setting-block">
+        <p class="setting-title">Cloud sync (off by default)</p>
+        <dl class="cloud-status">
+          <div><dt>Cloud sync</dt><dd id="cloudEnabled"></dd></div>
+          <div><dt>This device</dt><dd id="cloudDevice"></dd></div>
+          <div><dt>Sync status</dt><dd id="cloudSyncState"></dd></div>
+          <div><dt>Last synced</dt><dd id="cloudLast"></dd></div>
+          <div><dt>Last error</dt><dd id="cloudError"></dd></div>
+        </dl>
+        <div class="backup-actions">
+          <button id="cloudToggle" class="secondary-button small hidden" type="button" role="switch" aria-checked="false">Turn on sync</button>
+        </div>
+        <p class="setting-help">Cloud sync is off until a parent turns it on. When it is on, profiles and progress are copied automatically to a private cloud space, and another device using the same key can offer an update, which is applied when you tap Update now. If both devices changed the same profile, nothing is replaced until a parent chooses. The game works offline and never waits for it. Turning sync off keeps everything on this device and in the cloud.</p>
+        <p id="cloudUpdatesInfo" class="setting-help" role="status"></p>
+        <div id="cloudKeyActions" class="backup-actions hidden">
+          <button id="cloudShowKeyButton" class="secondary-button small" type="button">🔒 Show device key</button>
+          <button id="cloudConnectButton" class="secondary-button small" type="button">🔒 Use another key</button>
+          <button id="cloudReviewButton" class="secondary-button small hidden" type="button">🔒 Review cloud updates</button>
+          <button id="cloudRestoreButton" class="secondary-button small" type="button">🔒 Restore from cloud</button>
+        </div>
+        <div id="cloudParent" class="bank-parent bank-lock hidden"></div>
+        <p id="cloudKeyMessage" class="setting-help hidden" role="status"></p>
+      </div>
       <p class="setting-help">Settings are saved on this device.</p>
     </div>
   </div>
@@ -357,6 +387,7 @@
   <script src="parent.js"></script>
   <script src="report.js"></script>
   <script src="store.js"></script>
+  <script src="cloud.js"></script>
   <script src="audio.js"></script>
   <script src="menus.js"></script>
   <script src="playzone.js"></script>

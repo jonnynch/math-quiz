@@ -260,6 +260,10 @@ button.sticker.selectable.is-icon { border: 3px solid var(--blue); background: v
 .profile-form .primary-button { margin-top: 10px; }
 .update-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-ink); font-weight: 700; }
 .update-banner.hidden, body.playing .update-banner { display: none; }
+.update-banner .banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cloud-choice { display: grid; gap: 4px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line, #ccc); border-radius: 10px; }
+.cloud-choice-name { font-weight: 700; overflow-wrap: anywhere; }
+.cloud-choice select { max-width: 100%; font: inherit; padding: 6px; }
 #installButton { margin-top: 10px; }
 .backup-block { padding: 14px; border-radius: 14px; border: 1px solid var(--line); margin-bottom: 12px; }
 .backup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -267,6 +271,10 @@ button.sticker.selectable.is-icon { border: 3px solid var(--blue); background: v
 .import-panel { margin-top: 10px; }
 .import-panel label { margin-bottom: 0; }
 .import-preview { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f5f8fc; }
+.cloud-status { margin: 8px 0 0; display: grid; gap: 6px; }
+.cloud-status div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.cloud-status dt { color: var(--muted); font-size: .85rem; }
+.cloud-status dd { margin: 0; font-weight: 700; font-size: .9rem; text-align: right; overflow-wrap: anywhere; }
 .setting-help.good { color: var(--ok-ink); }
 #undoImportButton { margin-top: 8px; }
 

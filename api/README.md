@@ -1,6 +1,6 @@
 # Math Quiz cloud backup API
 
-Cloudflare Worker (`math-quiz-api`) + D1 (`math-quiz-profiles`). **Not used by the frontend yet**; the app still runs on `localStorage` only. This Worker is deployed separately from the static app: deploying or merging the frontend does not deploy it.
+Cloudflare Worker (`math-quiz-api`) + D1 (`math-quiz-profiles`). The frontend (`public/cloud.js`) uses it for automatic upload and for parent-confirmed download of other devices' updates (two-way sync using the endpoints below unchanged: `GET /version` for change detection, `GET /profiles/:id` to restore, `PUT` with `baseVersion` for conflict-safe uploads); `localStorage` stays the source of truth. No API or D1 change is needed for sync. This Worker is deployed separately from the static app: deploying or merging the frontend does not deploy it.
 
 ## Endpoints (`/api/v1`)
 

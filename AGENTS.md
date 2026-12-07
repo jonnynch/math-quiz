@@ -13,6 +13,7 @@ Touch-friendly maths quiz for ages 2–6 and Grades 1–6, played Solo or 1 vs 1
 | `public/store.js` | DOM-free profiles, settings, storage and rewards |
 | `public/game.js` | Game flow, answers, timers and results |
 | `public/parent.js`, `report.js` | Parent gate, progress report and CSV export |
+| `public/cloud.js` | Cloud profile sync with the Worker API: automatic upload (device key, debounce, retry) plus parent-confirmed download of other devices' updates (version checks, restore, conflicts) |
 | `public/audio.js`, `menus.js` | Read-aloud, sounds, settings and profiles UI |
 | `public/nav.js` | Top navigation: Quiz, Playzone, Parent Area (Progress, Screen time, Settings) |
 | `public/playzone.js`, `public/pz-*.js` | Playzone shell and separate mini-games |
