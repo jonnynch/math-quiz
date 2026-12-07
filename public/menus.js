@@ -76,16 +76,18 @@
     const Cloud = root.MQCloud;
     if (!Cloud || !Cloud.getStatus || !$('cloudEnabled')) return;
     const s = Cloud.getStatus();
-    const off = { origin: 'Off (only on the main game website)', storage: 'Off (this browser cannot keep the device key)', user: 'Off (turned off on this device)' };
+    const off = { origin: 'Off (only on the main game website)', storage: 'Off (this browser cannot keep the device key)', user: 'Off (default until a parent turns it on)' };
+    const states = { waiting: 'Waiting to sync', syncing: 'Syncing…', synced: 'Synced', failed: 'Sync failed' };
     $('cloudEnabled').textContent = s.enabled ? (s.paused ? 'On (paused)' : 'On') : (off[s.reason] || 'Off');
     $('cloudDevice').textContent = s.registered ? 'Registered' : (s.enabled ? 'Not registered yet' : 'Not registered');
-    $('cloudLast').textContent = s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString() + (s.pending ? ' (changes waiting)' : '') : (s.pending ? 'Waiting to back up' : 'Never');
+    $('cloudSyncState').textContent = s.enabled ? (states[s.syncState] || '') : 'Off';
+    $('cloudLast').textContent = s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString() : 'Never';
     $('cloudError').textContent = s.error || 'None';
     const toggle = $('cloudToggle');
     toggle.classList.toggle('hidden', !Cloud.setEnabled);
     const on = s.backupOn !== false;
     toggle.setAttribute('aria-checked', String(on));
-    toggle.textContent = on ? 'Turn off' : 'Turn on';
+    toggle.textContent = on ? 'Turn off sync' : 'Turn on sync';
     $('cloudKeyActions').classList.toggle('hidden', !Cloud.revealKey);
   }
 
@@ -114,6 +116,7 @@
     replace: 'Please confirm which profiles may be replaced. Nothing was changed.',
     refused: 'The cloud did not accept this profile. Nothing was changed there.',
     changed: 'The cloud changed again while you were choosing. Please review the updates again.',
+    changed_here: 'This profile also changed on this device, so nothing was replaced. A parent can choose in Settings.',
     empty: 'Nothing was chosen. Nothing was changed.',
     unexpected: 'Something went wrong. Nothing was changed.'
   };
@@ -239,17 +242,52 @@
   const CLOUD_KINDS = { new: 'new in the cloud', update: 'newer in the cloud', conflict: 'changed on both devices', current: 'already up to date' };
   const SETTINGS_HINT = 'Colours, text size, sound and install';
 
+  // Simple prompt for an ordinary update (a profile that is new or newer in the cloud and unchanged here): Update now / Later.
+  // A profile changed on both devices keeps the parent-only review (Settings > Cloud). `cloudNote` is the brief result message.
+  let cloudNote = null;
+  let cloudNoteTimer = null;
+  const UPDATE_TEXT = 'An updated profile is available from another device. Would you like to update it now?';
+  const CONFLICT_TEXT = 'A profile was changed on this device and on another device. A parent needs to choose which one to keep.';
+  const shownUpdates = () => {
+    const fresh = root.MQCloud.getUpdates().filter(u => !u.declined);
+    const ordinary = fresh.filter(u => u.kind === 'new' || u.kind === 'update');
+    return ordinary.length ? { mode: 'update', ids: ordinary.map(u => u.id) } : { mode: 'review', ids: fresh.map(u => u.id) };
+  };
+
   function renderCloudUpdates() {
     const Cloud = root.MQCloud;
     if (!Cloud || !Cloud.getUpdates || !$('cloudUpdateBanner')) return;
     const list = Cloud.getUpdates();
-    const fresh = list.filter(u => !u.declined);
-    $('cloudUpdateBanner').classList.toggle('hidden', !fresh.length);   // hidden by CSS during a game
-    $('cloudUpdateText').textContent = fresh.length ? `Updates from another device: ${fresh.map(u => u.name).join(', ')}.` : '';
+    const shown = shownUpdates();
+    const banner = $('cloudUpdateBanner');
+    const go = $('cloudBannerDownload');
+    const later = $('cloudBannerLater');
+    const show = !!cloudNote || shown.ids.length > 0;
+    banner.classList.toggle('hidden', !show);   // also hidden by CSS during a game
+    $('cloudUpdateText').textContent = cloudNote ? cloudNote.text : !shown.ids.length ? '' : shown.mode === 'update' ? UPDATE_TEXT : CONFLICT_TEXT;
+    go.classList.toggle('hidden', !!cloudNote);
+    later.classList.toggle('hidden', !!cloudNote);
+    go.textContent = shown.mode === 'update' ? 'Update now' : 'Review';
+    later.textContent = 'Later';
     $('cloudUpdatesInfo').textContent = list.length ? `Waiting in the cloud: ${list.map(u => `${u.name} (${CLOUD_KINDS[u.kind]})`).join(', ')}.` : 'No cloud updates are waiting.';
     $('cloudReviewButton').classList.toggle('hidden', !list.length);
     const hint = $('settingsButton').querySelector('small');
     if (hint) hint.textContent = list.length ? `Cloud updates waiting (${list.length}) · ${SETTINGS_HINT}` : SETTINGS_HINT;
+  }
+
+  function noteCloud(text, ms) {
+    clearTimeout(cloudNoteTimer);
+    cloudNote = text ? { text } : null;
+    if (text && ms) cloudNoteTimer = setTimeout(() => noteCloud(''), ms);
+    renderCloudUpdates();
+  }
+
+  async function updateNowFromBanner() {
+    const Cloud = root.MQCloud;
+    noteCloud('Updating…');
+    const result = await Cloud.applyUpdates();
+    if (result.ok) noteCloud(result.restored ? 'Profile updated.' : 'Already up to date.', 3000);
+    else noteCloud(`Could not update. ${cloudError(result.error)}`, 6000);
   }
 
   // One row per cloud profile: Not now / Download (replace) / Keep this device's data. Nothing is chosen for the parent when
@@ -346,8 +384,12 @@
     $('cloudConnectButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to use another device key. Answer this quick question to continue.', showCloudConnect));
     $('cloudRestoreButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to download profiles from the cloud. Answer this quick question to continue.', (body) => openCloudChooser(body, false)));
     $('cloudReviewButton').addEventListener('click', () => askParentForCloud('Parent verification is needed to review cloud updates. Answer this quick question to continue.', (body) => openCloudChooser(body, true)));
-    $('cloudBannerLater').addEventListener('click', () => { Cloud.declineUpdates(); renderCloudUpdates(); });
-    $('cloudBannerDownload').addEventListener('click', () => { $('settingsButton').click(); $('cloudReviewButton').click(); });
+    $('cloudBannerLater').addEventListener('click', () => { Cloud.declineUpdates(shownUpdates().ids); renderCloudUpdates(); });   // changes nothing on this device
+    $('cloudBannerDownload').addEventListener('click', () => {
+      if (shownUpdates().mode === 'update') { updateNowFromBanner(); return; }   // no Parent Area, no profile list, no second confirmation
+      $('settingsButton').click(); $('cloudReviewButton').click();   // conflicts only: the existing parent-only review
+    });
+    document.addEventListener('mq:gameend', renderCloudUpdates);
     if (Cloud.onUpdates) Cloud.onUpdates(renderCloudUpdates);
     renderCloudUpdates();
   }

@@ -78,7 +78,7 @@ function fakeD1() {
     srv.write = async (key, id, base, profile) => (await worker.fetch(new Request(`https://api.example.test/api/v1/profiles/${id}`, { method: 'PUT', headers: { Origin: ORIGIN, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'CF-Connecting-IP': `203.0.114.${++ipCounter % 250}` }, body: JSON.stringify({ baseVersion: base, schema: 2, profile }) }), env)).status;
     return srv;
   }
-  function newDevice(srv, { names = ['Mia'], origin = ORIGIN, failKey = '', mem = {} } = {}) {
+  function newDevice(srv, { names = ['Mia'], origin = ORIGIN, failKey = '', mem = { [Cloud.PREF_KEY]: JSON.stringify({ on: true }) } } = {}) {   // sync is OFF by default: most tests model a device where a parent already turned it on
     const ls = { getItem: k => (k in mem ? mem[k] : null), setItem(k, v) { if (k === failKey) throw new Error('quota'); mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };
     const dev = { mem, ls, srv, origin };
     dev.load = () => {
@@ -150,15 +150,15 @@ function fakeD1() {
   dev.S.recordPlayzone(dev.S.getProfile(mia.id), 'balloon', 40);
   dev.S.recordPlayzone(dev.S.getProfile(mia.id), 'balloon', 50);
   dev.S.addProfile('Zed', '🐼');
-  await advance(10000, cloud);
-  ok(srv.puts().length === 0, 'changes wait for the debounce period before uploading');
-  await advance(6000, cloud);
+  await advance(2000, cloud);
+  ok(srv.puts().length === 0 && cloud.getStatus().syncState === 'waiting', 'changes wait for the 3 s debounce period before uploading (status: waiting)');
+  await advance(2000, cloud);
   ok(srv.puts().length === 2, 'several quick changes become one upload per changed profile (the unchanged profile is not re-uploaded)');
   ok(srv.versions()[mia.id] === 2 && srv.versions()[profileId(dev, 'Zed')] === 1 && srv.versions()[profileId(dev, 'Leo')] === 1, 'changed profile moved to version 2, new profile created, untouched profile still version 1');
   ok((await srv.read(key, mia.id)).profile.playzone.balloonBest === 50, 'the latest change is in the cloud');
   srv.calls.length = 0;
-  for (let i = 0; i < 14; i++) { dev.S.recordPlayzone(dev.S.getProfile(mia.id), 'balloon', 51 + i); await advance(10000, cloud); }
-  ok(srv.puts().length >= 1 && srv.puts().length <= 3, 'constant changes (e.g. while playing) still upload within the maximum wait, but not once per change');
+  for (let i = 0; i < 30; i++) { dev.S.recordPlayzone(dev.S.getProfile(mia.id), 'balloon', 51 + i); await advance(2000, cloud); }   // a change every 2 s for 60 s
+  ok(srv.puts().length >= 1 && srv.puts().length <= 3, 'constant changes (e.g. while playing) still upload within the 30 s maximum wait, but not once per change');
 
   // =========================================================================
   // 4. Offline handling and retry
@@ -181,7 +181,7 @@ function fakeD1() {
   await advance(16000, cloud);
   ok(srv.puts().length === 1 && /could not reach/i.test(cloud.getStatus().error) && cloud.getStatus().lastBackupAt === lastOk, 'network failure: reported, last successful backup time unchanged');
   ok(dev.S.getProfile(mia.id).playzone.balloonBest === 600 && dev.S.save() === true, 'local data and saving are unaffected by the failed upload');
-  await advance(20000, cloud);
+  await advance(10000, cloud);
   ok(srv.puts().length === 1, 'retries back off instead of hammering the cloud');
   await advance(15000, cloud);
   ok(srv.puts().length === 2, 'the upload is retried after the back-off');
@@ -236,7 +236,6 @@ function fakeD1() {
   await advance(6000, cloud);
   ok(cloud.getStatus().conflicts === 0 && dev.state().profiles[annId].version === 1, 'bookkeeping lost but the cloud holds identical data: adopted quietly, nothing re-uploaded as new');
   const lost2 = dev.state(); lost2.profiles = {}; dev.mem[Cloud.STATE_KEY] = JSON.stringify(lost2);
-  dev.S.recordPlayzone(dev.S.getProfiles()[0], 'balloon', 77);
   dev.load(); dev.S.getProfiles()[0].playzone.balloonBest = 77; dev.S.save();
   cloud = dev.cloud(); cloud.start();
   await advance(6000, cloud);
@@ -299,6 +298,88 @@ function fakeD1() {
   ok(!logs.some(l => /mqk_[A-Za-z0-9_-]{43}/.test(l)), 'no device key appears in any console output');
 
   // =========================================================================
+  // 7a. Sync is OFF by default; status states; debounce and maximum wait; changes during an upload
+  // =========================================================================
+  {
+    const sv = newCloudServer();
+    const fresh = newDevice(sv, { names: ['Dee'], mem: {} });   // no saved preference
+    const c = fresh.cloud(); c.start();
+    await advance(60000, c);
+    ok(c.getStatus().backupOn === false && !c.getStatus().enabled && c.getStatus().reason === 'user' && !c.getStatus().syncState, 'default: sync is OFF without a saved preference');
+    fresh.S.recordPlayzone(fresh.S.getProfiles()[0], 'balloon', 9);
+    c.checkNow(); await advance(60000, c);
+    ok(sv.calls.length === 0 && !c.getStatus().registered && !fresh.state().deviceKey, 'default OFF: no device is registered and nothing is uploaded or checked');
+    ok(fresh.mem[Cloud.PREF_KEY] === undefined, 'default OFF: nothing is written as a preference');
+    const d2 = newDevice(sv, { names: ['Eve'], mem: { [Cloud.PREF_KEY]: '{"on":false}' } });
+    const c2 = d2.cloud(); c2.start(); await advance(30000, c2);
+    ok(c2.getStatus().backupOn === false && sv.calls.length === 0, 'a saved OFF choice stays OFF');
+    ok(c.setEnabled(true).ok && JSON.parse(fresh.mem[Cloud.PREF_KEY]).on === true && c.getStatus().syncState === 'waiting', 'turning sync ON is explicit, is saved, and waits to sync');
+    await advance(3000, c);
+    ok(sv.calls.filter(x => x.method === 'POST').length === 1 && sv.puts().length === 1 && c.getStatus().syncState === 'synced', 'turning ON registers the device and uploads, then shows Synced');
+    sv.calls.length = 0;
+    ok(c.setEnabled(false).ok && c.getStatus().syncState === '', 'turning OFF stops sync');
+    fresh.S.recordPlayzone(fresh.S.getProfiles()[0], 'balloon', 19);
+    c.checkNow(); await advance(60000, c);
+    ok(sv.calls.length === 0, 'OFF: no further uploads or update checks');
+    ok(c.setEnabled(true).ok, 'ON again');
+    await advance(3000, c);
+    ok(sv.calls.filter(x => x.method === 'POST').length === 0 && sv.puts().length === 1, 'ON again reuses the same device key and uploads the change made while off');
+  }
+  {
+    // status: waiting -> syncing -> synced / failed, and a change made during an upload is not lost
+    const sv = newCloudServer();
+    const d = newDevice(sv, { names: ['Gus'] });
+    const miaId = d.S.getProfiles()[0].id;
+    let release = null;
+    let gate = null;
+    const gated = async (url, init) => { if (gate) await gate; return sv.fetch(url, init); };
+    const c = d.cloud({ fetch: gated }); c.start();
+    await advance(6000, c);
+    ok(c.getStatus().syncState === 'synced' && c.getStatus().pending === false, 'status: Synced after the first upload');
+    d.S.recordPlayzone(d.S.getProfile(miaId), 'balloon', 10);
+    ok(c.getStatus().syncState === 'waiting' && c.getStatus().pending === true, 'status: Waiting to sync after a change');
+    gate = new Promise(r => { release = r; });
+    const p = advance(3000, c);   // the 3 s wait ends and the upload starts, but the cloud is slow
+    ok(c.getStatus().syncState === 'syncing' && c.getStatus().syncing === true && c.getStatus().pending === false, 'status: Syncing (not Waiting) while the request is in progress');
+    d.S.recordPlayzone(d.S.getProfile(miaId), 'balloon', 20);   // a change during the upload
+    release(); gate = null;
+    await p;
+    await advance(4000, c);
+    ok((await sv.read(d.state().deviceKey, miaId)).profile.playzone.balloonBest === 20 && c.getStatus().syncState === 'synced', 'a change made during an upload is uploaded afterwards, not lost');
+    {
+      sv.down = true;
+      d.S.recordPlayzone(d.S.getProfile(miaId), 'balloon', 30);
+      await advance(3500, c);
+      ok(c.getStatus().syncState === 'failed' && !c.getStatus().syncing, 'status: Sync failed when the cloud cannot be reached');
+      sv.down = false;
+    }
+    await advance(40000, c);
+    ok(c.getStatus().syncState === 'synced' && c.getStatus().error === '', 'status: back to Synced after the retry succeeds');
+
+    // maximum wait and heartbeat-only saves
+    sv.calls.length = 0;
+    for (let i = 0; i < 12; i++) { d.S.recordPlayzone(d.S.getProfile(miaId), 'balloon', 100 + i); await advance(2000, c); }   // a change every 2 s for 24 s
+    ok(sv.puts().length === 0, 'continuous changes inside the maximum wait do not upload one by one');
+    await advance(6500, c);
+    ok(sv.puts().length === 1, 'continuous changes upload once about 30 s after the first unsent change');
+    await advance(3500, c);
+    sv.calls.length = 0;
+    const prof = d.S.getProfile(miaId);
+    prof.playzone.session = { id: 's1', game: 'balloon', startedAt: 1, lastSeen: 1, usedMs: 0, status: 'active' };
+    d.S.save();   // session start: a heartbeat-type save
+    for (let i = 1; i <= 8; i++) { prof.playzone.session.usedMs = i * 5000; prof.playzone.session.lastSeen = i; d.S.save(); await advance(5000, c); }   // 40 s of heartbeats every 5 s
+    ok(sv.puts().length >= 1 && sv.puts().length <= 2, 'Playzone heartbeats (every 5 s) upload at most about every 30 s, not on each save');
+    prof.playzone.session = null; prof.totals.games += 1; d.S.save();
+    sv.calls.length = 0;
+    await advance(3500, c);
+    ok(sv.puts().length === 1 && c.getStatus().syncState === 'synced', 'ending the session (a real change) uploads 3 s later');
+    sv.calls.length = 0;
+    d.S.save(); d.S.save();
+    await advance(35000, c);
+    ok(sv.puts().length === 0, 'saves that change nothing cause no upload request');
+  }
+
+  // =========================================================================
   // 7b. Backup On/Off and device key management (parent-only)
   // =========================================================================
   {
@@ -310,11 +391,11 @@ function fakeD1() {
     const use = (dev) => { globalThis.localStorage = dev.ls; };   // store.js writes to the global localStorage: point it at the device being changed
     let c = d.cloud(asParent);
     c.start();
-    ok(c.getStatus().backupOn === true && c.getStatus().enabled && !d.mem[Cloud.PREF_KEY], 'backup defaults to ON (nothing stored yet)');
+    ok(c.getStatus().backupOn === true && c.getStatus().enabled && JSON.parse(d.mem[Cloud.PREF_KEY]).on === true, 'a saved ON choice is kept');
     await advance(6000, c);
     const keyA = d.state().deviceKey;
     const posts = () => sv.calls.filter(x => x.method === 'POST').length;
-    ok(KEY_RE.test(keyA) && sv.puts().length === 2, 'default ON: the device registered and both profiles were backed up');
+    ok(KEY_RE.test(keyA) && sv.puts().length === 2, 'saved ON: the device registered and both profiles were backed up');
 
     const e = newDevice(sv, { names: ['Zoe'] });   // a second device = a second cloud data space
     const ce = e.cloud(); ce.start(); await advance(6000, ce);
@@ -484,11 +565,11 @@ function fakeD1() {
     const flow = async (button, key) => { $$(button).click(); unlock(); if (key) { $$('cloudKeyInput').value = key; $$('cloudCheckButton').click(); await tick(); } };
     $$('settingsButton').click();
 
-    ok($$('cloudToggle').textContent === 'Turn off' && $$('cloudToggle').getAttribute('aria-checked') === 'true', 'Settings: backup switch shows ON by default');
+    ok($$('cloudToggle').textContent === 'Turn off sync' && $$('cloudToggle').getAttribute('aria-checked') === 'true', 'Settings: the switch shows a saved ON choice');
     $$('cloudToggle').click();
-    ok(calls.join() === 'set:false' && $$('cloudToggle').textContent === 'Turn on' && $$('cloudToggle').getAttribute('aria-checked') === 'false' && $$('cloudEnabled').textContent.startsWith('Off'), 'the switch turns backup off and the status shows it');
+    ok(calls.join() === 'set:false' && $$('cloudToggle').textContent === 'Turn on sync' && $$('cloudToggle').getAttribute('aria-checked') === 'false' && $$('cloudEnabled').textContent.startsWith('Off'), 'the switch turns backup off and the status shows it');
     $$('cloudToggle').click();
-    ok(on === true && $$('cloudToggle').textContent === 'Turn off', 'the switch turns backup on again');
+    ok(on === true && $$('cloudToggle').textContent === 'Turn off sync', 'the switch turns backup on again');
 
     $$('cloudShowKeyButton').click();
     ok(!$$('cloudParent').classList.contains('hidden') && !!$$('cloudParentChallenge') && !calls.includes('reveal') && !$$('settingsModal').textContent.includes(OWN), 'Show key: the parent question comes first and the key is not revealed');
@@ -717,6 +798,85 @@ function fakeD1() {
     ok(unhandled === 0, 'sync raised no unhandled promise rejections');
   }
 
+  // ---- Update now (applyUpdates): ordinary updates need no parent; conflicts, local changes and games are protected ----
+  {
+    globalThis.MQParent = { isUnlocked: () => false };   // no parent verified: the ordinary update must still work
+    const game = { active: false };
+    const sv = newCloudServer();
+    const o = () => ({ isGameActive: () => game.active, isParentUnlocked: () => parentOn.v });
+    const parentOn = { v: false };
+    const use = (d) => { globalThis.localStorage = d.ls; };
+    const A = newDevice(sv, { names: ['Mia'] });
+    const miaId = profileId(A, 'Mia');
+    const cA = A.cloud(o()); cA.start(); await advance(6000, cA);
+    const keyA = A.state().deviceKey;
+    const B = newDevice(sv, { names: ['Zed'], mem: {} });
+    parentOn.v = true; globalThis.MQParent = { isUnlocked: () => true };
+    const cB = B.cloud(o()); cB.start();
+    ok((await cB.connectKey(keyA, { confirmed: true })).ok && cB.getStatus().backupOn === false, 'connecting a key does not turn sync on');
+    ok(cB.setEnabled(true).ok, 'sync is turned on explicitly');
+    await advance(6000, cB);
+    parentOn.v = false; globalThis.MQParent = { isUnlocked: () => false };
+    const upd = () => cB.getUpdates().find(u => u.id === miaId);
+    ok(upd() && upd().kind === 'new', 'B sees the profile from A');
+    game.active = true; use(B);
+    const before = JSON.stringify(B.S.getProfiles());
+    ok((await cB.applyUpdates()).error === 'game' && JSON.stringify(B.S.getProfiles()) === before && !!upd(), 'during an active game the update is deferred and nothing changes');
+    game.active = false; sv.calls.length = 0;
+    const r1 = await cB.applyUpdates();
+    ok(r1.ok && r1.restored === 1 && B.S.getProfile(miaId) && B.S.getProfile(miaId).name === 'Mia' && !upd(), 'Update now downloads and applies a new profile without a parent');
+    ok(sv.calls.filter(c => c.method === 'GET').every(c => /\/profiles\/[^/]+$/.test(c.path)) && B.S.hasBackup(), 'only the needed profile is downloaded and an Undo copy is kept');
+    sv.calls.length = 0; await advance(60000, cB);
+    ok(sv.puts().length === 0 && B.state().profiles[miaId].version === 1, 'the applied data is not uploaded back');
+
+    use(A); A.S.getProfile(miaId).totals.games = 9; A.S.save(); await advance(5000, cA);
+    cB.checkNow(); await advance(3000, cB);
+    ok(upd() && upd().kind === 'update' && B.S.getProfile(miaId).totals.games === 0, 'an update from A is detected and not applied by itself');
+    use(B);
+    const r2 = await cB.applyUpdates();
+    ok(r2.ok && B.S.getProfile(miaId).totals.games === 9 && B.state().profiles[miaId].version === 2 && !upd(), 'Update now applies the newer version and records it');
+
+    // Later (decline) and newer versions
+    use(A); A.S.getProfile(miaId).totals.games = 10; A.S.save(); await advance(5000, cA);
+    cB.checkNow(); await advance(3000, cB);
+    cB.declineUpdates([miaId]);
+    ok(upd().declined === true && B.S.getProfile(miaId).totals.games === 9 && (await cB.applyUpdates()).restored === 0, 'Later changes no local data and Update now ignores a declined version');
+    use(A); A.S.getProfile(miaId).totals.games = 11; A.S.save(); await advance(5000, cA);
+    cB.checkNow(); await advance(3000, cB);
+    ok(upd().declined === false && upd().version === 4, 'a newer version is offered again');
+    use(B);
+    ok((await cB.applyUpdates()).ok && B.S.getProfile(miaId).totals.games === 11, 'the newer version applies');
+
+    // changed on both devices: never applied silently
+    use(A); A.S.getProfile(miaId).totals.games = 20; A.S.save(); await advance(5000, cA);
+    use(B); B.S.getProfile(miaId).totals.games = 30; B.S.save();
+    cB.checkNow(); await advance(6000, cB);
+    ok(upd() && upd().kind === 'conflict', 'a profile changed on both devices is a conflict');
+    const rc = await cB.applyUpdates();
+    ok(rc.ok && rc.restored === 0 && B.S.getProfile(miaId).totals.games === 30 && upd().kind === 'conflict', 'Update now never touches a conflict');
+    ok((await cB.keepLocal(miaId, { confirmed: true })).error === 'parent', 'the existing conflict resolution still needs a parent');
+    parentOn.v = true;
+    ok((await cB.keepLocal(miaId, { confirmed: true })).ok, 'the parent can still resolve it (keep this device)');
+    parentOn.v = false;
+    await advance(5000, cB);
+
+    // changed here after the check but before applying: nothing is replaced
+    use(A); cA.checkNow(); await advance(3000, cA);
+    ok((await cA.applyUpdates()).ok && A.S.getProfile(miaId).totals.games === 30, 'device A takes the kept data the same simple way (two-way)');
+    A.S.getProfile(miaId).totals.games = 40; A.S.save(); await advance(5000, cA);
+    cB.checkNow(); await advance(3000, cB);
+    ok(upd() && upd().kind === 'update', 'another update is found');
+    use(B); B.S.getProfile(miaId).totals.games = 99; B.S.save();
+    const rl = await cB.applyUpdates();
+    ok(rl.ok === false && rl.error === 'changed_here' && B.S.getProfile(miaId).totals.games === 99, 'a profile changed here since the last sync is not replaced');
+
+    // OFF: no offers, no checks
+    ok(cB.setEnabled(false).ok && cB.getUpdates().length === 0, 'turning sync OFF clears update offers');
+    sv.calls.length = 0; cB.checkNow(); await advance(60000, cB);
+    ok(sv.calls.length === 0 && (await cB.applyUpdates()).error === 'unavailable', 'OFF: no update checks and Update now does nothing');
+    globalThis.MQParent = { isUnlocked: () => true };
+  }
+
   // ---- Settings / banner UI for updates (fake MQCloud, real MQParent) ----
   {
     const { solveParent } = require('./parent-solver');
@@ -741,10 +901,10 @@ function fakeD1() {
     const $$ = ui.$;
     const tick = () => new Promise(r => pw.setTimeout(r, 0));
     const unlock = () => { $$('cloudParentAnswer').value = solveParent($$('cloudParentChallenge').textContent); [...$$('cloudParent').querySelectorAll('button')].find(b => b.textContent === 'Unlock').click(); };
-    ok(!$$('cloudUpdateBanner').classList.contains('hidden') && /Mia/.test($$('cloudUpdateText').textContent), 'banner lists the affected profiles');
+    ok(!$$('cloudUpdateBanner').classList.contains('hidden') && $$('cloudUpdateText').textContent === 'An updated profile is available from another device. Would you like to update it now?' && $$('cloudBannerDownload').textContent === 'Update now' && $$('cloudBannerLater').textContent === 'Later', 'banner is a simple prompt: Update now / Later');
     ok(/Cloud updates waiting/.test($$('settingsButton').textContent) && /Mia/.test($$('cloudUpdatesInfo').textContent), 'pending updates are visible from the Parent Area (Settings card) and Settings');
     $$('cloudBannerLater').click();
-    ok(calls[0] === 'decline:all' && $$('cloudUpdateBanner').classList.contains('hidden') && /Cloud updates waiting/.test($$('settingsButton').textContent), 'Not now hides the banner but the update stays listed in the Parent Area');
+    ok(calls[0] === 'decline:p1' && $$('cloudUpdateBanner').classList.contains('hidden') && /Cloud updates waiting/.test($$('settingsButton').textContent), 'Later hides the prompt, changes nothing, and the update stays listed in the Parent Area');
     $$('settingsButton').click();
     $$('cloudReviewButton').click(); unlock(); await tick();
     ok(!!$$('cloudChoice_p1') && !!$$('cloudChoice_p9') && $$('cloudChoice_p1').value === 'skip' && $$('cloudChoice_p9').value === 'cloud', 'chooser: a conflict defaults to Not now; a new profile defaults to Download');
@@ -755,6 +915,47 @@ function fakeD1() {
     $$('cloudReplaceConfirmButton').click(); await tick();
     ok(calls.includes('restore:p1,p9:p1') && $$('cloudParent').classList.contains('hidden') && pw.MQParent.isUnlocked() === false && /Downloaded 2/.test($$('cloudKeyMessage').textContent), 'confirmed: both profiles are downloaded, only the existing one is marked for replacement, parent lock closes');
     ui.close();
+  }
+
+  // ---- Update now: no Parent Area, no profile list, no second confirmation (fake MQCloud) ----
+  {
+    const calls = [];
+    let updates = [{ id: 'p1', kind: 'update', name: 'Mia', avatar: '🦊', version: 2, updatedAt: 1, declined: false }];
+    let result = { ok: true, restored: 1 };
+    const listeners = [];
+    const push = () => listeners.forEach(f => f(updates));
+    const fake = {
+      getStatus: () => ({ enabled: true, backupOn: true, paused: false, reason: '', registered: true, lastBackupAt: 0, error: '', conflicts: 0, pending: false, syncState: 'synced' }),
+      onStatus: () => {}, onUpdates: (fn) => listeners.push(fn), getUpdates: () => updates,
+      declineUpdates: (ids) => { calls.push('decline:' + ids.join()); return { ok: true }; },
+      listRemote: async () => { calls.push('list'); return { ok: true, profiles: [] }; },
+      applyUpdates: async () => { calls.push('apply'); if (result.ok) { updates = []; push(); } return result; },
+      setEnabled: () => ({ ok: true }), revealKey: () => ({ ok: false, error: 'none' })
+    };
+    let pw = null;
+    const ui = await pageWith(w => { pw = w; w.MQCloud = fake; });
+    const $$ = ui.$;
+    const tick = () => new Promise(r => pw.setTimeout(r, 0));
+    $$('cloudBannerDownload').click();
+    ok($$('cloudUpdateText').textContent === 'Updating…' && $$('cloudBannerDownload').classList.contains('hidden'), 'Update now shows progress at once');
+    await tick();
+    ok(calls.join() === 'apply' && $$('cloudUpdateText').textContent === 'Profile updated.' && !$$('cloudParentChallenge') && !$$('cloudChoice_p1') && !calls.includes('list'), 'Update now applies the update with no parent question, no profile list and no extra confirmation; a short success message shows');
+    ui.close();
+
+    updates = [{ id: 'p1', kind: 'update', name: 'Mia', avatar: '🦊', version: 3, updatedAt: 1, declined: false }];
+    result = { ok: false, error: 'game' };
+    const ui2 = await pageWith(w => { pw = w; w.MQCloud = fake; });
+    ui2.$('cloudBannerDownload').click(); await tick();
+    ok(/Could not update/.test(ui2.$('cloudUpdateText').textContent) && /game is in progress/i.test(ui2.$('cloudUpdateText').textContent), 'a failed update shows a short failure message');
+    ui2.close();
+
+    updates = [{ id: 'p1', kind: 'conflict', name: 'Mia', avatar: '🦊', version: 3, updatedAt: 1, declined: false }];
+    const ui3 = await pageWith(w => { pw = w; w.MQCloud = fake; });
+    ok(/needs to choose/.test(ui3.$('cloudUpdateText').textContent) && ui3.$('cloudBannerDownload').textContent === 'Review', 'a conflict keeps the parent review instead of the simple prompt');
+    calls.length = 0;
+    ui3.$('cloudBannerDownload').click();
+    ok(!calls.includes('apply'), 'a conflict is never applied by Update now');
+    ui3.close();
   }
 
   // ---- store hook and wiring ----

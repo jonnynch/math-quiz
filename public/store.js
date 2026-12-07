@@ -750,8 +750,10 @@
     // Parent-only (checked before anything is written, including the Undo copy). Safe when saving fails: if the Undo
     // copy cannot be written nothing is imported; if the imported data cannot be saved the data in use and the previous
     // Undo copy are put back. Failures return { imported: false, saved: false, error }.
-    applyBackup(parsed, mode) {
-      const denied = parentDenied(IMPORT_DENIED);
+    // { cloudSync: true } (merge only) is passed by cloud.js for an ordinary update from another device, which needs no parent step;
+    // cloud.js has already checked that nothing on this device changed. The Undo copy is still written first.
+    applyBackup(parsed, mode, options) {
+      const denied = options && options.cloudSync === true && mode === 'merge' ? null : parentDenied(IMPORT_DENIED);
       if (denied) return denied;
       // The Undo copy comes first. If it cannot be written, nothing is imported. Any earlier Undo copy is remembered
       // so a failed import can put it back (the new copy is kept only once the import has been saved).
