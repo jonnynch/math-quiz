@@ -162,8 +162,8 @@ function fakeD1() {
   const allowed = await call('GET', '/api/v1/version', { key: K, origin: ORIGIN });
   ok(allowed.status === 200 && allowed.headers.get('Access-Control-Allow-Origin') === ORIGIN && allowed.headers.get('Vary') === 'Origin' && !allowed.headers.get('Access-Control-Allow-Credentials'), 'APP_ORIGIN gets exact-origin CORS headers, no credentials');
   ok((await call('GET', '/api/v1/version', { origin: ORIGIN })).status === 401, 'an allowed origin without a key is still unauthorised (CORS is not authentication)');
-  const multi = { DB, APP_ORIGIN: `${ORIGIN}, https://beta.example.test` };
-  ok((await call('GET', '/api/v1/version', { key: K, origin: 'https://beta.example.test', e: multi })).headers.get('Access-Control-Allow-Origin') === 'https://beta.example.test' && (await call('GET', '/api/v1/version', { key: K, origin: ORIGIN, e: multi })).status === 200 && (await call('GET', '/api/v1/version', { key: K, origin: 'https://evil.example.test', e: multi })).status === 403, 'APP_ORIGIN may list several exact origins; others are still refused');
+  const spaced = { DB, APP_ORIGIN: `${ORIGIN}, ${BETA}` };
+  ok((await call('GET', '/api/v1/version', { key: K, origin: BETA, e: spaced })).headers.get('Access-Control-Allow-Origin') === BETA && (await call('GET', '/api/v1/version', { key: K, origin: ORIGIN, e: spaced })).status === 200 && (await call('GET', '/api/v1/version', { key: K, origin: 'https://evil.example.test', e: spaced })).status === 403, 'APP_ORIGIN may list several exact origins (spaces after commas are ignored); others are still refused');
   // Deployed config: api/wrangler.jsonc APP_ORIGIN must list exactly the same origins the app (public/cloud.js) enables backup on.
   const deployed = { DB, APP_ORIGIN: /"APP_ORIGIN"\s*:\s*"([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, '..', 'api', 'wrangler.jsonc'), 'utf8'))[1] };
   const appOrigins = require(path.join(__dirname, '..', 'public', 'cloud.js')).APP_ORIGINS;
