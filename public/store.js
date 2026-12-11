@@ -230,6 +230,27 @@
       .map(i => ({ type: i.type, x: Math.round(i.x * 10) / 10, y: Math.round(i.y * 10) / 10, rot: Number.isFinite(i.rot) ? Math.round(i.rot) : 0 }));
     return { kind: raw.kind, shape: DESIGN_SHAPES.includes(raw.shape) ? raw.shape : 'round', outer, inner, items };
   }
+  // Finished Dot to Dot pictures (newest first, one per picture): colours of regions and free-pen strokes.
+  const MAX_PICTURES = 8, MAX_STROKES = 150, MAX_STROKE_POINTS = 6000;
+  function cleanPictures(raw) {
+    const colour = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
+    const out = [];
+    (Array.isArray(raw) ? raw : []).forEach(e => {
+      if (!e || typeof e !== 'object' || out.length >= MAX_PICTURES || typeof e.id !== 'string' || !/^[a-z0-9-]{1,20}$/.test(e.id) || out.some(o => o.id === e.id)) return;
+      const fills = {};
+      Object.keys(e.fills && typeof e.fills === 'object' ? e.fills : {}).slice(0, 40).forEach(k => { if (/^[a-z0-9-]{1,24}$/.test(k) && colour(e.fills[k])) fills[k] = e.fills[k]; });
+      let points = 0;
+      const strokes = [];
+      (Array.isArray(e.strokes) ? e.strokes : []).slice(0, MAX_STROKES).forEach(st => {
+        if (!st || !colour(st.c) || !Number.isFinite(st.w) || !Array.isArray(st.p) || !st.p.length || st.p.length > 400 || points + st.p.length > MAX_STROKE_POINTS) return;
+        if (!st.p.every(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]))) return;
+        points += st.p.length;
+        strokes.push({ c: st.c, w: Math.max(1, Math.min(30, Math.round(st.w * 10) / 10)), p: st.p.map(q => [Math.round(Math.max(0, Math.min(400, q[0])) * 10) / 10, Math.round(Math.max(0, Math.min(400, q[1])) * 10) / 10]) });
+      });
+      out.push({ id: e.id, fills, strokes });
+    });
+    return out;
+  }
   function cleanPlayzone(raw) {
     const p = raw && typeof raw === 'object' ? raw : {};
     const ms = Math.round(Number(p.reactionBest));
@@ -244,7 +265,8 @@
       balloonBest: Math.min(whole(p.balloonBest), 1000000),
       session,
       log,
-      design: cleanDesign(p.design)
+      design: cleanDesign(p.design),
+      pictures: cleanPictures(p.pictures)
     };
   }
 
@@ -672,6 +694,14 @@
     saveDesign(profile, design) {
       if (!profile || !profile.playzone) return false;
       profile.playzone.design = cleanDesign(design);
+      return save();
+    },
+    // Keeps a finished Dot to Dot picture on the profile (newest first, replaces the same picture, at most 8).
+    savePicture(profile, entry) {
+      if (!profile || !profile.playzone || !entry) return false;
+      const list = cleanPictures([entry]);
+      if (!list.length) return false;
+      profile.playzone.pictures = cleanPictures([list[0]].concat((profile.playzone.pictures || []).filter(x => x.id !== list[0].id)));
       return save();
     },
     // Parent-only manual correction of the same bank: +minutes raise `earned`, -minutes raise `redeemed`. The balance may go negative.

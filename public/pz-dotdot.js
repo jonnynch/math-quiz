@@ -27,6 +27,25 @@
     return node;
   }
 
+  const MAX_STROKES = 150, MAX_POINTS = 6000;
+  const pointCount = (list) => list.reduce((n, st) => n + st.p.length, 0);
+  const r1 = (n) => Math.round(Math.max(0, Math.min(400, n)) * 10) / 10;
+  function cleanStroke(st) {
+    if (!st || !COLOUR.test(st.c) || !Number.isFinite(st.w) || st.w < 1 || st.w > 30 || !Array.isArray(st.p) || !st.p.length || st.p.length > 400) return null;
+    if (!st.p.every(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]))) return null;
+    return { c: st.c, w: Math.round(st.w * 10) / 10, p: st.p.map(q => [r1(q[0]), r1(q[1])]) };
+  }
+  function strokeDistance(st, x, y) {
+    let best = Infinity;
+    for (let i = 0; i < st.p.length; i++) {
+      const a = st.p[i], b = st.p[i + 1] || a;
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+      const t = len ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len)) : 0;
+      best = Math.min(best, Math.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy)));
+    }
+    return best;
+  }
+
   // ---------- engine: rules only, no DOM ----------
   // Segment i joins dot i to dot i + 1 (the last one closes the outline). Segments must be drawn in order, in either
   // direction; any other pair of dots is refused. Colouring only works once the outline is complete.
@@ -37,11 +56,13 @@
     const regionIds = picture.regions.map(r => r.id);
     let done = 0;
     let fills = {};
+    let strokes = [];
     if (saved) {
       if (Number.isInteger(saved.done)) done = Math.max(0, Math.min(total, saved.done));
       if (done === total && saved.fills) {
         Object.keys(saved.fills).forEach(id => { if (regionIds.includes(id) && COLOUR.test(saved.fills[id])) fills[id] = saved.fills[id]; });
       }
+      if (done === total && Array.isArray(saved.strokes)) saved.strokes.forEach(st => { const c = cleanStroke(st); if (c && strokes.length < MAX_STROKES && pointCount(strokes) + c.p.length <= MAX_POINTS) strokes.push(c); });
     }
     const api = {
       picture, dots, total,
@@ -65,7 +86,7 @@
         return { ok: true, done, complete: done >= total };
       },
       undo() { if (done <= 0) return false; done -= 1; return true; },       // colours are kept while the picture is incomplete
-      reset() { done = 0; fills = {}; },
+      reset() { done = 0; fills = {}; strokes = []; },
       nearestDot(x, y, radius) {
         let best = -1, bestD = radius;
         dots.forEach((d, i) => { const k = Math.hypot(d[0] - x, d[1] - y); if (k <= bestD) { bestD = k; best = i; } });
@@ -88,7 +109,25 @@
       clearColours() { fills = {}; },
       fills: () => ({ ...fills }),
       colourOf: (regionId) => fills[regionId] || BLANK,
-      snapshot: () => ({ done, fills: { ...fills } })
+      // ----- free pen: strokes { c: colour, w: width, p: [[x, y], ...] } in drawing order -----
+      strokes: () => strokes.map(st => ({ c: st.c, w: st.w, p: st.p.map(q => q.slice()) })),
+      addStroke(st) {
+        if (done < total) return { ok: false, reason: 'locked' };
+        const c = cleanStroke(st);
+        if (!c) return { ok: false, reason: 'stroke' };
+        if (strokes.length >= MAX_STROKES || pointCount(strokes) + c.p.length > MAX_POINTS) return { ok: false, reason: 'full' };
+        strokes.push(c);
+        return { ok: true, count: strokes.length };
+      },
+      undoStroke() { return strokes.pop() !== undefined; },
+      eraseStrokeAt(x, y, radius) {                                   // removes the top-most stroke touched by (x, y)
+        for (let i = strokes.length - 1; i >= 0; i--) {
+          if (strokeDistance(strokes[i], x, y) <= radius + strokes[i].w / 2) { strokes.splice(i, 1); return true; }
+        }
+        return false;
+      },
+      clearStrokes() { strokes = []; },
+      snapshot: () => ({ done, fills: { ...fills }, strokes: api.strokes() })
     };
     return api;
   }
@@ -140,10 +179,15 @@
   const regionMarkup = (pic, fillOf, extra) => pic.regions.map(r =>
     `<path class="dd-region" data-region="${r.id}" d="${r.d}" fill="${fillOf(r.id)}" stroke="#334155" stroke-width="${extra || 4}" stroke-linejoin="round"/>`).join('');
   const outlinePath = (pic) => `M${pic.dots.map(d => `${d[0]} ${d[1]}`).join('L')}Z`;
+  const strokeMarkup = (strokes) => (strokes || []).map(st =>
+    `<path class="dd-stroke" d="M${st.p.map(q => `${q[0]} ${q[1]}`).join('L')}${st.p.length === 1 ? 'l0 0' : ''}" fill="none" stroke="${st.c}" stroke-width="${st.w}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+  // The finished picture only (outline, colours, pen strokes): no dots, no buttons. Used for the saved image.
+  const artworkSvg = (pic, snap, size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 400 400">`
+    + `<rect width="400" height="400" fill="#fffaf0"/>${regionMarkup(pic, id => (snap.fills && snap.fills[id]) || BLANK)}${strokeMarkup(snap.strokes)}</svg>`;
   const thumbSvg = (pic, saved) => {
     const complete = saved && saved.done >= pic.dots.length;
     const body = complete
-      ? regionMarkup(pic, id => (saved.fills && saved.fills[id]) || BLANK, 6)
+      ? regionMarkup(pic, id => (saved.fills && saved.fills[id]) || BLANK, 6) + strokeMarkup(saved.strokes)
       : `<path d="${outlinePath(pic)}" fill="#f1f5f9" stroke="#94a3b8" stroke-width="7" stroke-dasharray="4 14" stroke-linecap="round" stroke-linejoin="round"/>`;
     return `<svg viewBox="0 0 400 400" aria-hidden="true">${body}</svg>`;
   };
@@ -158,17 +202,25 @@
     let pic = null, eng = null, drag = null;
     let mode = 'dots';                      // 'dots' | 'colour'
     let colour = PALETTE[0][1];
-    let tool = 'paint';                     // 'paint' | 'erase'
+    let tool = 'paint';                     // 'paint' | 'erase' (erases a fill in Pour, a stroke in Pen)
+    let sub = 'pour';                       // colouring style: 'pour' (fill regions) | 'pen' (free drawing)
+    let penW = 8;                           // pen width in board units
+    let pen = null;                         // stroke being drawn { pts, node } or an erase drag { erase: true }
+    let saveUrl = null;
     let fresh = -1;                         // index of the segment just drawn (animated once)
     let celebrateTimer = null, wiggleTimer = null;
     let svg = null, parts = {};
     let alive = true;
 
+    const freeSaveUrl = () => { if (saveUrl) { try { URL.revokeObjectURL(saveUrl); } catch (error) { /* ignore */ } saveUrl = null; } };
     const clearTimers = () => { clearTimeout(celebrateTimer); clearTimeout(wiggleTimer); celebrateTimer = wiggleTimer = null; };
     const stopDragListeners = () => {
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerup', onUp);
       root.removeEventListener('pointercancel', onUp);
+      root.removeEventListener('pointermove', penMove);
+      root.removeEventListener('pointerup', penUp);
+      root.removeEventListener('pointercancel', penUp);
     };
     const save = () => { if (pic && eng) progress[pic.id] = eng.snapshot(); };
 
@@ -184,7 +236,8 @@
       const tabs = el('div', 'dd-tabs');
       tabs.setAttribute('role', 'group');
       tabs.setAttribute('aria-label', 'Choose a kind of picture');
-      Data.CATEGORIES.forEach(c => {
+      const mine = ctx && ctx.pictures ? ctx.pictures().filter(e => Data.PICTURES.some(x => x.id === e.id)) : [];
+      Data.CATEGORIES.concat([{ id: 'saved', name: 'My pictures', icon: '🖼' }]).forEach(c => {
         const b = el('button', 'seg-button dd-tab');
         b.type = 'button';
         b.dataset.cat = c.id;
@@ -194,7 +247,21 @@
         tabs.append(b);
       });
       const grid = el('div', 'dd-grid');
-      Data.PICTURES.filter(p => p.cat === cat).forEach(p => {
+      if (cat === 'saved') {
+        mine.forEach(entry => {
+          const p = Data.PICTURES.find(x => x.id === entry.id);
+          const card = el('button', 'dd-card done');
+          card.type = 'button';
+          card.dataset.saved = entry.id;
+          const thumb = el('span', 'dd-thumb');
+          thumb.innerHTML = thumbSvg(p, { done: p.dots.length, fills: entry.fills, strokes: entry.strokes });
+          card.append(thumb, el('strong', 'dd-name', p.name));
+          card.addEventListener('click', () => { progress[p.id] = { done: p.dots.length, fills: entry.fills, strokes: entry.strokes }; startPicture(p.id); });
+          grid.append(card);
+        });
+        if (!mine.length) grid.append(el('p', 'setting-help dd-empty', 'Colour a picture and tap 💾 Save to keep it here.'));
+      }
+      (cat === 'saved' ? [] : Data.PICTURES.filter(p => p.cat === cat)).forEach(p => {
         const saved = progress[p.id];
         const finished = !!saved && saved.done >= p.dots.length;
         const card = el('button', `dd-card${finished ? ' done' : ''}`);
@@ -250,9 +317,9 @@
       svg.setAttribute('class', 'dd-svg');
       svg.setAttribute('role', 'img');
       svg.setAttribute('aria-label', `Dot to dot: ${pic.name}`);
-      svg.innerHTML = `<g class="dd-regions">${regionMarkup(pic, () => BLANK)}</g><g class="dd-lines"></g>`
+      svg.innerHTML = `<g class="dd-regions">${regionMarkup(pic, () => BLANK)}</g><g class="dd-lines"></g><g class="dd-strokes"></g>`
         + '<line class="dd-rubber hidden" x1="0" y1="0" x2="0" y2="0"/><g class="dd-dots"></g><g class="dd-confetti"></g>';
-      parts = { regions: svg.querySelector('.dd-regions'), lines: svg.querySelector('.dd-lines'), rubber: svg.querySelector('.dd-rubber'), dots: svg.querySelector('.dd-dots'), confetti: svg.querySelector('.dd-confetti') };
+      parts = { regions: svg.querySelector('.dd-regions'), lines: svg.querySelector('.dd-lines'), strokes: svg.querySelector('.dd-strokes'), rubber: svg.querySelector('.dd-rubber'), dots: svg.querySelector('.dd-dots'), confetti: svg.querySelector('.dd-confetti') };
       parts.dots.innerHTML = pic.dots.map((d, i) =>
         `<g class="dd-dot" data-i="${i}" transform="translate(${d[0]} ${d[1]})"><circle class="dd-halo" r="22"/><circle class="dd-disc" r="12"/><text class="dd-num" y="5" text-anchor="middle">${i + 1}</text></g>`).join('');
       svg.addEventListener('pointerdown', onDown);
@@ -286,10 +353,26 @@
         b.addEventListener('click', () => { colour = value; tool = 'paint'; renderTools(); });
         palette.append(b);
       });
+      const styles = el('div', 'dd-tools-row dd-styles');
+      styles.append(btn('ddPour', '🪣 Pour', 'secondary-button', () => setSub('pour')), btn('ddPen', '🖊 Pen', 'secondary-button', () => setSub('pen')));
+      const sizes = el('div', 'dd-tools-row dd-pen-only dd-sizes');
+      [['Thin', 4], ['Medium', 8], ['Thick', 14]].forEach(([name, w]) => {
+        const b = el('button', 'secondary-button dd-size');
+        b.type = 'button';
+        b.dataset.size = String(w);
+        b.setAttribute('aria-label', `${name} pen`);
+        b.innerHTML = `<svg viewBox="0 0 40 20" aria-hidden="true"><line x1="6" y1="10" x2="34" y2="10" stroke="currentColor" stroke-width="${w / 2 + 1}" stroke-linecap="round"/></svg>`;
+        b.addEventListener('click', () => { penW = w; tool = 'paint'; renderTools(); });
+        sizes.append(b);
+      });
       const row = el('div', 'dd-tools-row');
       row.append(btn('ddErase', '🧽 Eraser', 'secondary-button', () => { tool = 'erase'; renderTools(); }),
-        btn('ddClearColours', '⟲ Clear colours', 'secondary-button', clearColours), btn('ddDots', '✏️ Dots', 'secondary-button', () => setMode('dots')));
-      colourTools.append(palette, row);
+        btn('ddUndoStroke', '↶ Undo stroke', 'secondary-button dd-pen-only', undoStroke),
+        btn('ddClearPen', '⟲ Clear pen', 'secondary-button dd-pen-only', clearPen),
+        btn('ddClearColours', '⟲ Clear colours', 'secondary-button dd-pour-only', clearColours));
+      const row2 = el('div', 'dd-tools-row');
+      row2.append(btn('ddSave', '💾 Save', 'primary-button compact', saveImage), btn('ddDots', '✏️ Dots', 'secondary-button', () => setMode('dots')));
+      colourTools.append(styles, palette, sizes, row, row2);
       panel.append(top, prog, dotTools, colourTools);
       wrap.append(board, panel);
       host.append(wrap);
@@ -302,6 +385,9 @@
       const colouring = mode === 'colour' && complete;
       const wrap = host.querySelector('.dd-play');
       wrap.dataset.mode = colouring ? 'colour' : 'dots';
+      wrap.dataset.sub = sub;
+      svg.classList.toggle('dd-pen', colouring && sub === 'pen');
+      parts.strokes.innerHTML = strokeMarkup(eng.strokes());
       svg.classList.toggle('dd-complete', complete);
       svg.classList.toggle('dd-colouring', colouring);
       if (!complete) svg.setAttribute('tabindex', '0'); else svg.removeAttribute('tabindex');
@@ -345,6 +431,10 @@
         b.setAttribute('aria-pressed', String(on));
         b.textContent = on ? '✓' : '';
       });
+      [['ddPour', 'pour'], ['ddPen', 'pen']].forEach(([id, v]) => { const b = host.querySelector(`#${id}`); b.classList.toggle('on', sub === v); b.setAttribute('aria-pressed', String(sub === v)); });
+      host.querySelectorAll('.dd-size').forEach(b => { const on = tool === 'paint' && +b.dataset.size === penW; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      host.querySelector('#ddUndoStroke').disabled = eng.strokes().length === 0;
+      host.querySelector('#ddClearPen').disabled = eng.strokes().length === 0;
       const erase = host.querySelector('#ddErase');
       erase.classList.toggle('on', tool === 'erase');
       erase.setAttribute('aria-pressed', String(tool === 'erase'));
@@ -381,6 +471,9 @@
       render();
     }
 
+    function setSub(next) { if (view !== 'play') return; sub = next === 'pen' ? 'pen' : 'pour'; render(); }
+    function undoStroke() { if (view !== 'play' || !eng.undoStroke()) return; save(); render(); }
+    function clearPen() { if (view !== 'play') return; eng.clearStrokes(); save(); render(); }
     function clearColours() { if (view !== 'play') return; eng.clearColours(); save(); render(); }
 
     function celebrate() {
@@ -427,6 +520,7 @@
     function onDown(event) {
       if (view !== 'play') return;
       if (event.button != null && event.button > 0) return;
+      if (mode === 'colour' && eng.isComplete() && sub === 'pen') { penDown(event); return; }
       if (mode === 'colour' && eng.isComplete()) {
         const target = event.target && event.target.closest ? event.target.closest('[data-region]') : null;
         if (target) { if (event.cancelable) event.preventDefault(); paint(target.dataset.region); }
@@ -485,6 +579,96 @@
       stopDragListeners();
     }
 
+    // ----- free pen: a stroke follows the finger; with the eraser, touching a stroke removes it -----
+    function penDown(event) {
+      if (event.cancelable) event.preventDefault();
+      const p = toUnits(event);
+      if (tool === 'erase') { pen = { erase: true }; penErase(p); } else {
+        const node = document.createElementNS(SVGNS, 'path');
+        node.setAttribute('class', 'dd-live');
+        node.setAttribute('fill', 'none');
+        node.setAttribute('stroke', colour);
+        node.setAttribute('stroke-width', String(penW));
+        node.setAttribute('stroke-linecap', 'round');
+        node.setAttribute('stroke-linejoin', 'round');
+        pen = { pts: [[p.x, p.y]], node };
+        parts.strokes.append(node);
+        penPath();
+      }
+      root.addEventListener('pointermove', penMove);
+      root.addEventListener('pointerup', penUp);
+      root.addEventListener('pointercancel', penUp);
+    }
+    function penPath() { pen.node.setAttribute('d', `M${pen.pts.map(q => `${r1(q[0])} ${r1(q[1])}`).join('L')}${pen.pts.length === 1 ? 'l0 0' : ''}`); }
+    function penErase(p) { if (eng.eraseStrokeAt(p.x, p.y, 10)) { save(); render(); } }
+    function penMove(event) {
+      if (!pen || view !== 'play') return;
+      const p = toUnits(event);
+      if (pen.erase) { penErase(p); return; }
+      const last = pen.pts[pen.pts.length - 1];
+      if (Math.hypot(p.x - last[0], p.y - last[1]) < 2 || pen.pts.length >= 400) return;   // thin the points out
+      pen.pts.push([p.x, p.y]);
+      penPath();
+    }
+    function penUp() {
+      const cur = pen;
+      pen = null;
+      root.removeEventListener('pointermove', penMove);
+      root.removeEventListener('pointerup', penUp);
+      root.removeEventListener('pointercancel', penUp);
+      if (!cur || cur.erase || view !== 'play') return;
+      const r = eng.addStroke({ c: colour, w: penW, p: cur.pts });
+      if (r.ok) save(); else { const cheer = host.querySelector('.dd-cheer'); cheer.textContent = 'The pen is full - undo a stroke'; cheer.classList.remove('hidden'); setTimeout(() => { cheer.classList.add('hidden'); cheer.textContent = '⭐ Well done! ⭐'; }, 2500); }
+      render();
+    }
+
+    // ----- save and share: keeps the picture on the profile and makes a 2048 px PNG (no controls) -----
+    function closeSave() { freeSaveUrl(); const box = host.querySelector('.pz-save'); if (box) box.remove(); }
+    async function saveImage() {
+      if (view !== 'play' || !eng.isComplete() || host.querySelector('.pz-save')) return;
+      const snap = eng.snapshot();
+      const stored = ctx && ctx.savePicture ? ctx.savePicture({ id: pic.id, fills: snap.fills, strokes: snap.strokes }) : null;
+      const file = `dot-to-dot-${pic.id}.png`;
+      const note = el('div', 'pz-save');
+      note.append(el('p', 'pz-save-text', 'Making your picture…'));
+      host.append(note);
+      try {
+        const blob = await root.MQPzImage.svgToPng(artworkSvg(pic, snap, 2048), 2048);
+        if (!alive) return;
+        freeSaveUrl();
+        saveUrl = URL.createObjectURL(blob);
+        note.innerHTML = '';
+        const img = el('img', 'pz-save-img');
+        img.alt = `Your ${pic.name.toLowerCase()}`;
+        img.src = saveUrl;
+        note.append(el('p', 'pz-save-text', stored === false ? 'Your picture is ready, but it could not be kept in My pictures.' : 'Saved! Tap Save picture, or press and hold the picture.'), img);
+        const row = el('div', 'pz-actions');
+        const link = el('a', 'primary-button compact pz-save-link', '⬇ Save picture');
+        link.href = saveUrl;
+        link.download = file;
+        row.append(link);
+        const f = root.File ? new root.File([blob], file, { type: 'image/png' }) : null;
+        if (f && root.navigator.canShare && root.navigator.share && root.navigator.canShare({ files: [f] })) {
+          const share = el('button', 'secondary-button', 'Share / Save to Photos');
+          share.type = 'button';
+          share.addEventListener('click', () => { root.navigator.share({ files: [f], title: file }).catch(() => {}); });
+          row.append(share);
+        }
+        const close = el('button', 'secondary-button', 'Close');
+        close.type = 'button';
+        close.addEventListener('click', closeSave);
+        row.append(close);
+        note.append(row);
+      } catch (error) {
+        note.innerHTML = '';
+        note.append(el('p', 'pz-save-text', 'Sorry, the picture could not be made.'));
+        const close = el('button', 'secondary-button', 'Close');
+        close.type = 'button';
+        close.addEventListener('click', closeSave);
+        note.append(close);
+      }
+    }
+
     function onRegionKey(event) {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       const target = event.target && event.target.closest ? event.target.closest('[data-region]') : null;
@@ -494,14 +678,14 @@
     showPick();
 
     return {
-      destroy() { alive = false; save(); clearTimers(); stopDragListeners(); },
+      destroy() { alive = false; save(); clearTimers(); stopDragListeners(); freeSaveUrl(); },
       // Read-only helpers for the automated tests.
-      _view: () => view, _mode: () => mode, _picture: () => (pic ? pic.id : null), _engine: () => eng,
-      _progress: () => JSON.parse(JSON.stringify(progress)), _colour: () => ({ colour, tool })
+      _view: () => view, _mode: () => mode, _sub: () => sub, _picture: () => (pic ? pic.id : null), _engine: () => eng,
+      _progress: () => JSON.parse(JSON.stringify(progress)), _colour: () => ({ colour, tool, sub, penW })
     };
   }
 
-  root.MQDotDot = { createEngine, createDrag, pictures: Data.PICTURES, categories: Data.CATEGORIES, palette: PALETTE, HIT };
+  root.MQDotDot = { artworkSvg, createEngine, createDrag, pictures: Data.PICTURES, categories: Data.CATEGORIES, palette: PALETTE, HIT };
 
   root.MQPlayzone.register({
     id: 'dotdot',

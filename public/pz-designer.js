@@ -470,6 +470,8 @@
     };
   }
 
+  root.MQPzImage = { svgToPng };                  // shared with Dot to Dot (same save / share mechanism)
+
   root.MQPlayzone.register({
     id: 'designer',
     title: 'Pizza & Cake Designer',

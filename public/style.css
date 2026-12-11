@@ -930,3 +930,9 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
   .dd-bit { display: none; }
   .dd-regions, .dd-dots, .dd-bar { transition: none; }
 }
+.dd-svg.dd-pen { touch-action: none; cursor: crosshair; }
+.dd-play[data-sub="pour"] .dd-pen-only, .dd-play[data-sub="pen"] .dd-pour-only { display: none; }
+.dd-strokes { pointer-events: none; }
+.dd-size svg { display: block; width: 40px; height: 20px; margin: 0 auto; }
+.dd-empty { grid-column: 1 / -1; text-align: center; }
+.dd-styles .on, .dd-size.on { border-color: var(--navy); box-shadow: 0 0 0 3px var(--navy); }

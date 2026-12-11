@@ -235,7 +235,9 @@
       active: () => (running ? Store.activePlay(running.profile) : false),
       seconds: () => (running ? Store.playSeconds(running.profile, perfNow()) : 0),
       saveDesign: (design) => (running ? Store.saveDesign(running.profile, design) : false),
-      design: () => (running && running.profile.playzone.design) || null
+      design: () => (running && running.profile.playzone.design) || null,
+      pictures: () => (running && running.profile.playzone.pictures) || [],
+      savePicture: (entry) => (running ? Store.savePicture(running.profile, entry) : false)
     };
   }
 

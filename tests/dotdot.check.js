@@ -86,6 +86,27 @@ ok(pics.every(p=>{const e=DD.createEngine(p);for(let k=0;k<p.dots.length-1;k++){
   ok(p.regions.every(r=>{const f=DD.createEngine(p);play(f,p.dots.length);f.fill(r.id,'#ef4444');const x=f.fills();return Object.keys(x).join()===r.id;}),'every region of the cat can be coloured on its own');
 }
 
+// ---------- 3b. free pen strokes (engine) ----------
+{
+  const p=byId('house'), e=DD.createEngine(p), st=(c,w,pts)=>({c,w,p:pts});
+  ok(e.addStroke(st('#ef4444',8,[[10,10],[20,20]])).reason==='locked','the pen is locked until the picture is complete');
+  play(e,p.dots.length);
+  ok(e.addStroke(st('#ef4444',8,[[10,10],[50,10],[90,40]])).ok&&e.addStroke(st('#3b82f6',14,[[200,200]])).ok&&e.strokes().length===2,'strokes are added in order (a single dot is a valid stroke)');
+  ok(['red',''].every(c=>e.addStroke(st(c,8,[[1,1]])).reason==='stroke')&&e.addStroke(st('#ef4444',0,[[1,1]])).reason==='stroke'&&e.addStroke(st('#ef4444',99,[[1,1]])).reason==='stroke'&&e.addStroke(st('#ef4444',8,[])).reason==='stroke'&&e.addStroke(st('#ef4444',8,[[NaN,1]])).reason==='stroke'&&e.addStroke(null).reason==='stroke'&&e.strokes().length===2,'invalid strokes are refused');
+  ok(e.addStroke(st('#ef4444',8,[[-50,999]])).ok&&e.strokes()[2].p[0].join()==='0,400','points are clamped to the board');
+  ok(e.undoStroke()&&e.strokes().length===2&&e.strokes()[1].c==='#3b82f6','undo stroke removes only the latest stroke');
+  ok(!e.eraseStrokeAt(300,300,10)&&e.strokes().length===2,'erasing where nothing was drawn changes nothing');
+  ok(e.eraseStrokeAt(48,12,5)&&e.strokes().length===1&&e.strokes()[0].c==='#3b82f6','the eraser removes the one stroke it touches (along its line)');
+  e.fill('wall','#22c55e'); const snap=e.snapshot(); const f=DD.createEngine(p,snap);
+  ok(f.strokes().length===1&&f.colourOf('wall')==='#22c55e','strokes and colours restore from a snapshot');
+  ok(DD.createEngine(p,{done:3,strokes:[st('#ef4444',8,[[1,1]])]}).strokes().length===0,'strokes of an unfinished picture are not restored');
+  ok(DD.createEngine(p,{done:p.dots.length,strokes:[null,{c:'x'},st('#ef4444',8,[[1,1]])]}).strokes().length===1,'hostile saved strokes are dropped');
+  const g=DD.createEngine(p); play(g,p.dots.length); let n=0; while(g.addStroke(st('#ef4444',8,Array.from({length:400},(_,i)=>[i,1]))).ok) n++;
+  ok(n===15&&g.addStroke(st('#ef4444',8,[[1,1]])).reason!=='locked','the pen has a size limit (6000 points) and then says it is full');
+  e.clearStrokes(); e.reset(); ok(e.strokes().length===0,'clear and reset remove strokes');
+  e.undo; const h=DD.createEngine(p); play(h,p.dots.length); h.addStroke(st('#ef4444',8,[[1,1]])); h.undo(); ok(h.strokes().length===1,'undoing a dot keeps pen strokes');
+}
+
 // ---------- 4. drag controller (touch / mouse logic in board units) ----------
 {
   const p=byId('star'), e=DD.createEngine(p), dr=DD.createDrag(e), P=p.dots;
@@ -135,7 +156,7 @@ const host0=d.createElement('div');
   const host=$('pzHost');
   ok(!hidden('pzStageView')&&profile.rewards.redeemed===R0&&!profile.playzone.session,'Play opens the game; nothing is charged and no session runs while choosing a picture');
   const inst=w.MQPlayzone.current();
-  ok(inst._view()==='pick'&&host.querySelectorAll('.dd-tab').length===5&&host.querySelector('.dd-tab[aria-pressed="true"]').dataset.cat==='shapes','the chooser shows five category tabs, Shapes first');
+  ok(inst._view()==='pick'&&host.querySelectorAll('.dd-tab').length===6&&host.querySelector('.dd-tab[aria-pressed="true"]').dataset.cat==='shapes'&&!!host.querySelector('.dd-tab[data-cat="saved"]'),'the chooser shows five category tabs (Shapes first) plus My pictures');
   const counts={}; Data.CATEGORIES.forEach(c=>{click(host.querySelector(`.dd-tab[data-cat="${c.id}"]`)); counts[c.id]=host.querySelectorAll('.dd-card').length; });
   ok(Object.keys(want).every(c=>counts[c]===want[c].length)&&Object.values(counts).reduce((a,b)=>a+b,0)===pics.length,'switching category tabs lists exactly the pictures of that category');
   ok(!/score|lives|time left|countdown|points/i.test(host.textContent)&&!host.querySelector('[class*="timer"],[class*="lives"],[class*="score"]'),'no score, lives or countdown anywhere in the game');
@@ -227,7 +248,82 @@ const host0=d.createElement('div');
   advance(5000); ok(inst._mode()==='colour','no timer forces anything afterwards');
   click($('ddBack')); click(host.querySelector('.dd-tab[data-cat="advanced"]'));
   click(host.querySelector('.dd-card[data-pic="castle"]')); ok(inst._picture()==='castle'&&count()==='0 / 20','pictures of other categories open normally');
+  // ---------- 6. Pour / Pen modes, undo, eraser, save, restore, export ----------
+  draw(byId('castle')); advance(2300);
+  const castleSvg=svg();
+  ok(inst._mode()==='colour'&&inst._sub()==='pour'&&$('ddPour').getAttribute('aria-pressed')==='true'&&$('ddPen').getAttribute('aria-pressed')==='false'&&host.querySelector('.dd-play').dataset.sub==='pour','colouring opens in Pour mode; Pen is one tap away');
+  click(sw('Red')); ptr(reg('keep'),'pointerdown'); const keepFill=fillOf('keep');
+  ok(keepFill==='#ef4444','Pour fills a region');
+  click($('ddPen'));
+  ok(inst._sub()==='pen'&&host.querySelector('.dd-play').dataset.sub==='pen'&&svg().classList.contains('dd-pen')&&fillOf('keep')===keepFill,'switching to Pen keeps the existing fill');
+  click(sw('Blue'));
+  const stroke=(pts)=>{ ptr(svg(),'pointerdown',...pts[0]); pts.slice(1).forEach(q=>ptr(svg(),'pointermove',...q)); ptr(svg(),'pointerup'); };
+  ptr(svg(),'pointerdown',60,60); ptr(svg(),'pointermove',80,70); ok(!!host.querySelector('.dd-live'),'a line follows the finger while drawing'); ptr(svg(),'pointerup');
+  ok(inst._engine().strokes().length===1&&host.querySelectorAll('.dd-stroke').length===1&&!host.querySelector('.dd-live')&&host.querySelector('.dd-stroke').getAttribute('stroke')==='#3b82f6'&&host.querySelector('.dd-stroke').getAttribute('stroke-width')==='8','a finger stroke is drawn in the chosen colour and (default) medium width');
+  ok(fillOf('keep')===keepFill&&inst._engine().done()===20,'drawing never changes fills or the dots');
+  click(host.querySelector('.dd-size[data-size="14"]')); click(sw('Green')); stroke([[100,300],[140,310],[180,300]]);
+  click(host.querySelector('.dd-size[data-size="4"]')); click(sw('Pink')); stroke([[300,60],[340,80]]);
+  const widths=inst._engine().strokes().map(x=>x.w).join(), cols=inst._engine().strokes().map(x=>x.c).join();
+  ok(widths==='8,14,4'&&cols==='#3b82f6,#22c55e,#ec4899'&&host.querySelector('.dd-size[data-size="4"]').getAttribute('aria-pressed')==='true','three thicknesses and several colours can be mixed');
+  stroke([[200,200]]); ok(inst._engine().strokes().length===4&&inst._engine().strokes()[3].p.length===1,'a single tap leaves a dot'); 
+  click($('ddUndoStroke')); ok(inst._engine().strokes().length===3&&host.querySelectorAll('.dd-stroke').length===3&&inst._engine().strokes()[2].c==='#ec4899','Undo stroke removes the previous stroke only');
+  click($('ddErase')); ok($('ddErase').getAttribute('aria-pressed')==='true','the eraser can be chosen in Pen mode');
+  ptr(svg(),'pointerdown',250,250); ptr(svg(),'pointerup'); ok(inst._engine().strokes().length===3,'erasing empty paper removes nothing');
+  ptr(svg(),'pointerdown',140,310); ptr(svg(),'pointerup'); ok(inst._engine().strokes().map(x=>x.c).join()==='#3b82f6,#ec4899'&&fillOf('keep')===keepFill,'touching a stroke with the eraser removes just that stroke (fills untouched)');
+  ptr(svg(),'pointerdown',10,10); ptr(svg(),'pointermove',60,60); ptr(svg(),'pointermove',330,70); ptr(svg(),'pointerup'); ok(inst._engine().strokes().length===0,'dragging the eraser across strokes removes each one it crosses');
+  click(sw('Blue')); stroke([[60,60],[120,90]]); stroke([[300,60],[340,80]]);
+  click($('ddPour')); ok(inst._sub()==='pour'&&inst._engine().strokes().length===2,'switching back to Pour keeps the pen strokes');
+  click(sw('Yellow')); ptr(reg('door'),'pointerdown'); ok(fillOf('door')==='#facc15'&&fillOf('keep')===keepFill&&inst._engine().strokes().length===2,'Pour still fills one region at a time');
+  click($('ddPen')); click($('ddErase')); ptr(svg(),'pointerdown',450,450); ptr(svg(),'pointerup'); click($('ddPour')); click($('ddErase')); ptr(reg('door'),'pointerdown'); ok(fillOf('door')==='#ffffff','the eraser in Pour mode removes a fill, not strokes');
+  click(sw('Yellow')); ptr(reg('door'),'pointerdown');
+  click($('ddDots')); ok(inst._mode()==='dots'&&host.querySelectorAll('.dd-stroke').length===2,'pen strokes stay visible in the dots view'); click($('ddColour'));
+  ok(inst._mode()==='colour'&&inst._engine().strokes().length===2&&fillOf('door')==='#facc15'&&host.querySelectorAll('.dd-stroke').length===2,'switching modes back and forth never loses artwork');
+  click($('ddBack')); click(host.querySelector('.dd-card[data-pic="castle"]')); ok(inst._engine().strokes().length===2&&fillOf('keep')===keepFill,'leaving and returning keeps colours and strokes');
+
+  // save + export (the PNG converter is replaced: jsdom has no canvas)
+  let exported=null, shared=null;
+  w.MQPzImage.svgToPng=async(svgText,size)=>{ exported={svgText,size}; return new w.Blob(['png'],{type:'image/png'}); };
+  w.URL.createObjectURL=()=>'blob:test'; w.URL.revokeObjectURL=()=>{};
+  const nap=()=>new Promise(r=>setImmediate(r));
+  click($('ddSave')); await nap(); await nap();
+  const box=host.querySelector('.pz-save');
+  ok(!!box&&!!box.querySelector('img.pz-save-img')&&box.querySelector('a.pz-save-link').download==='dot-to-dot-castle.png'&&box.querySelector('a.pz-save-link').href.startsWith('blob:'),'Save shows the picture with a Save picture link (same window as the designer)');
+  ok(exported&&exported.size===2048&&/width="2048" height="2048" viewBox="0 0 400 400"/.test(exported.svgText),'the image is exported at 2048 px');
+  const X=exported.svgText;
+  ok(X.includes('fill="#ef4444"')&&X.includes('fill="#facc15"')&&X.includes('class="dd-stroke"')&&X.includes('stroke="#3b82f6"')&&X.includes('stroke="#334155"')&&(X.match(/class="dd-region"/g)||[]).length===byId('castle').regions.length,'the export has the outlines, the fills and the pen strokes');
+  ok(!/dd-dot|dd-num|dd-rubber|<button|<text|dd-halo|dd-confetti/.test(X)&&X.includes('fill="#fffaf0"'),'the export has no dots, numbers or game controls and a plain background');
+  ok(!box.querySelector('.share-test'),'no Share button where the browser cannot share files'); click([...box.querySelectorAll('button')].find(b=>b.textContent==='Close')); ok(!host.querySelector('.pz-save'),'Close returns to the picture');
+  Object.defineProperty(w.navigator,'canShare',{value:()=>true,configurable:true}); Object.defineProperty(w.navigator,'share',{value:(data)=>{shared=data;return Promise.resolve();},configurable:true});
+  click($('ddSave')); await nap(); await nap();
+  const shareBtn=[...host.querySelectorAll('.pz-save button')].find(b=>b.textContent.includes('Share'));
+  ok(!!shareBtn,'a Share / Save to Photos button appears when the device can share files'); click(shareBtn);
+  ok(shared&&shared.files.length===1&&shared.files[0].type==='image/png'&&shared.files[0].name==='dot-to-dot-castle.png','sharing hands the PNG file to the system share sheet');
+  click([...host.querySelectorAll('.pz-save button')].find(b=>b.textContent==='Close'));
+  const saved=JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')).profiles[0].playzone.pictures;
+  ok(saved.length===1&&saved[0].id==='castle'&&saved[0].strokes.length===2&&saved[0].fills.keep==='#ef4444'&&saved[0].fills.door==='#facc15','the picture, colours and strokes are saved on the profile');
+  click($('ddSave')); await nap(); await nap(); click([...host.querySelectorAll('.pz-save button')].find(b=>b.textContent==='Close'));
+  ok(profile.playzone.pictures.length===1,'saving the same picture again replaces it');
+  // second picture, then browse and restore saved pictures
+  click($('ddBack')); click(host.querySelector('.dd-tab[data-cat="shapes"]')); click(host.querySelector('.dd-card[data-pic="square"]')); draw(byId('square')); advance(2300);
+  click($('ddPen')); click(sw('Purple')); stroke([[50,50],[300,300]]); click($('ddSave')); await nap(); await nap(); click([...host.querySelectorAll('.pz-save button')].find(b=>b.textContent==='Close'));
+  ok(profile.playzone.pictures.map(x=>x.id).join()==='square,castle','the newest saved picture is first');
+  inst._engine().clearStrokes();
+  click($('ddBack')); click(host.querySelector('.dd-tab[data-cat="saved"]'));
+  ok(host.querySelectorAll('.dd-card[data-saved]').length===2&&!!host.querySelector('.dd-card[data-saved="castle"] .dd-stroke')&&!!host.querySelector('.dd-card[data-saved="castle"] path[fill="#ef4444"]'),'My pictures lists saved pictures as thumbnails with their colours and strokes');
+  click(host.querySelector('.dd-card[data-saved="square"]'));
+  ok(inst._picture()==='square'&&inst._mode()==='colour'&&inst._engine().strokes().length===1&&inst._engine().strokes()[0].c==='#8b5cf6','opening a saved picture restores it as saved (even after unsaved edits) and ready to colour');
   click($('ddBack'));
+  // after a reload the gallery is still there
+  const stored2=JSON.parse(w.localStorage.getItem('mathQuizBattle.v1'));
+  ok(stored2.profiles[0].playzone.pictures.length===2,'saved pictures are in the browser storage (they survive a restart)');
+  // store rules
+  const S=w.MQStore, pr=S.getProfiles()[0];
+  ok(S.savePicture(pr,{id:'<b>',fills:{},strokes:[]})===false&&S.savePicture(pr,null)===false&&S.savePicture(null,{id:'cat'})===false,'the store refuses bad ids and missing data');
+  ok(S.savePicture(pr,{id:'cat',fills:{body:'#ff0000',x:'red','a b':'#00ff00'},strokes:[{c:'#ef4444',w:999,p:[[1,1],[500,-5]]},{c:'red',w:3,p:[[1,1]]},{c:'#ef4444',w:3,p:[]}]})===true,'a hostile picture is accepted only after cleaning');
+  const cat=pr.playzone.pictures[0]; ok(cat.id==='cat'&&Object.keys(cat.fills).join()==='body'&&cat.strokes.length===1&&cat.strokes[0].w===30&&cat.strokes[0].p[1].join()==='400,0','…colours, widths and points are cleaned');
+  for(const id of ['a','b','c','d','e','f','g','h','i']) S.savePicture(pr,{id,fills:{},strokes:[]});
+  ok(pr.playzone.pictures.length===8&&pr.playzone.pictures[0].id==='i','at most 8 pictures are kept, newest first');
+
 
   // leaving the game: the shell charges the actual usage once
   elapse(30); click($('pzLeave'));
