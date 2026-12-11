@@ -39,7 +39,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     await page.click('#playzoneButton');
     await overflow(tag,'playzone menu');
     const cards=await evalp(()=>[...document.querySelectorAll('#pzGames .pz-card')].map(c=>{const r=c.getBoundingClientRect();return {l:r.left,r:r.right,w:r.width,h:r.height};}));
-    if(cards.length!==4) problems.push(`${tag} expected 4 game cards, got ${cards.length}`);
+    if(cards.length!==5) problems.push(`${tag} expected 5 game cards, got ${cards.length}`);
     if(cards.some(c=>c.l<0||c.r>W||c.w<150||c.h<150)) problems.push(`${tag} game cards outside the screen or too small`);
     if(ipadLandscape) await fits(tag,'playzone menu');
     if(W===1024) await page.screenshot({path:`${OUT}/menu_${tag}.png`});

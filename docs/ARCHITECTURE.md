@@ -13,7 +13,7 @@ cloud.js      -> window.MQCloud       (cloud profile sync: automatic upload when
 audio.js      -> window.MQAudio      (read-aloud via speechSynthesis + Web Audio sound effects; both optional, off by default)
 menus.js      -> window.MQMenus       (Settings/Profiles windows + profile <select>s)
 playzone.js   -> window.MQPlayzone    (Playzone shell: menu, start screen, usage sessions, stage; games register themselves)
-pz-designer.js, pz-reaction.js, pz-balloon.js, pz-whack.js  -> register the four Playzone games
+pz-designer.js, pz-reaction.js, pz-balloon.js, pz-whack.js, pz-dotdot-data.js + pz-dotdot.js  -> register the five Playzone games
 game.js       -> uses all three; owns game state, rounds, rewards, results
 ```
 Load order in `index.html` matters: questions → store → menus → game. `game.js` runs last, fills the level selects, calls `MQMenus.init()` and sets `MQMenus.onProfileChosen`.
@@ -160,6 +160,11 @@ Opened from the top-level **Playzone** navigation item (alongside Quiz and Paren
 ### Whack-a-Mole (`pz-whack.js`)
 - Endless 3×3 game with 5 lives (same hearts UI and `ctx.begin()` / `ctx.end('over')` session handling as Balloon Pop). One mole at a time (never the same hole twice in a row); normal = 1 point, golden (10%) = 3. A mole that hides unhit costs exactly one life; game over at 0 lives shows score and highest level with Play again. Level = floor(score / 10) + 1, no maximum, never reset by losing a life. Visible time: 1500 / 1300 / 1100 / 900 / 750 ms for levels 1–5, then × 0.96 per level, minimum 400 ms (from level 21); the pause between moles scales with it (min 300 ms after a miss, 150 ms after a hit). Input is `pointerdown` (`click` only when `detail === 0`).
 - Trophies (`trophies.js`, key `whack`, saved profiles only, best-ever `level` and `score`): levels 5 / 10 / 15 / 20 / 25 and single-game scores 50 / 100 / 150 / 200; shown on the Achievements page. Tests: `npm run test:whack`.
+
+### Dot to Dot (`pz-dotdot-data.js`, `pz-dotdot.js`)
+- Creative, no score/timer/lives. 21 original pictures in 5 categories (Shapes, Nature, Animals, Vehicles, Advanced): each is a list of dots (the closed outline, in connection order) plus colourable SVG regions in a 400×400 space (`'body'` = the polygon through the dots; regions may extend past it). Add a picture by adding a row to `RAW`; `test:dotdot` validates spacing, simple outlines and regions.
+- `createEngine` (DOM-free): segment i joins dot i and i+1 (last closes the outline), in either direction; other pairs are refused. Undo, reset (also clears colours), completion, `fill/erase/clearColours` (only when complete). `createDrag`: touch radius 34 board units, reaching the next dot connects at once and the drag continues; very close dots use a smaller arrival radius. Input is pointer events (mouse, touch, pen); Enter/Space is a keyboard fallback.
+- Progress and colours live in memory while the game is open (nothing stored). One usage session runs from the first picture chosen until the player leaves (`ctx.begin()` on each pick, charged by the shell on leave); switching pictures never starts a new session. Tests: `npm run test:dotdot`.
 
 ### Balloon Pop progression (`pz-balloon.js`, `trophies.js`)
 - **Levels** are endless: `level = floor(pops / CONFIG.levelEvery)` (4 pops), shown as level + 1, with no maximum. Only balloon *pops* raise the level; combo bonus points raise the *score* only, so they never skip levels. Personal best uses the total score.
