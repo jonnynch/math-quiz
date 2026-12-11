@@ -1,4 +1,4 @@
-// Parent verification for the Screen-time Bank and backup import. No DOM code here. window.MQParent (also module.exports for Node tests).
+// Parent verification for every protected parent action (one shared hard quadratic question). No DOM code here. window.MQParent (also module.exports for Node tests).
 // A child-resistant barrier, NOT strong security: everything runs in the browser, so anyone who can edit the
 // code or the browser's storage can get round it. The unlocked state and the answer live in memory only.
 // Only the failure counter and cooldown end time go to sessionStorage, so a page refresh cannot skip the wait.
@@ -11,33 +11,9 @@
 
   const randInt = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
 
-  const COLOUR_PAIRS = [['red', 'blue'], ['green', 'yellow'], ['black', 'white'], ['pink', 'orange']];
-  const BAG_TOTALS = [2, 4, 5, 8, 10]; // totals with tidy fractions and decimals, so the answer comes quickly
-
-  // One short question a young child has not met yet: a square root (quadratic) or a simple probability.
-  // answer is { num, den } (a fraction), compared exactly with the typed answer.
-  function generateChallenge(rng) {
-    rng = rng || Math.random;
-    if (randInt(rng, 0, 1) === 0) {
-      const x = randInt(rng, 3, 12);
-      return { kind: 'quadratic', text: `What is the positive value of x if x² = ${x * x}?`, answer: { num: x, den: 1 } };
-    }
-    const pair = COLOUR_PAIRS[randInt(rng, 0, COLOUR_PAIRS.length - 1)];
-    const total = BAG_TOTALS[randInt(rng, 0, BAG_TOTALS.length - 1)];
-    const first = randInt(rng, 1, total - 1);
-    const counts = [first, total - first];
-    const asked = randInt(rng, 0, 1);
-    const ball = (n, colour) => `${n} ${colour} ball${n === 1 ? '' : 's'}`;
-    return {
-      kind: 'probability',
-      text: `A bag contains ${ball(counts[0], pair[0])} and ${ball(counts[1], pair[1])}. What is the probability of picking ${pair[asked]}?`,
-      answer: { num: counts[asked], den: total }
-    };
-  }
-
   const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 
-  // A much harder question for adjusting the Screen-time Bank by hand: a quadratic with two different rational roots,
+  // The one parent question: a quadratic with two different rational roots,
   // built from the roots so the answer is exact. answer is { roots: [{ num, den }, { num, den }] }.
   function generateHardChallenge(rng) {
     rng = rng || Math.random;
@@ -105,7 +81,7 @@
   function create(options) {
     const opts = options || {};
     const rng = opts.rng || Math.random;
-    const generate = opts.generate || generateChallenge;
+    const generate = opts.generate || generateHardChallenge;
     const lockKey = opts.lockKey || LOCK_KEY;
     const now = opts.now || Date.now;
     const storage = opts.storage !== undefined ? opts.storage : defaultStorage();
@@ -184,10 +160,9 @@
 
   const api = create();
   api.create = create;
-  api.generateChallenge = generateChallenge;
   api.generateHardChallenge = generateHardChallenge;
   api.parseRoots = parseRoots;
-  // Separate in-memory verification used only for manual Screen-time Bank adjustments (never unlocked by the easy one).
+  // Separate in-memory session for manual Screen-time Bank adjustments (same hard question; never unlocked by the other session).
   api.hard = create({ generate: generateHardChallenge, lockKey: 'mathQuizBattle.parentLock.hard' });
   api.parseAnswer = parseAnswer;
   api.sameValue = sameValue;

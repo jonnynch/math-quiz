@@ -18,46 +18,30 @@ function session(extra) {
   return { s, clock, storage };
 }
 const answerOf = (s) => solveParent(s.current().text);
-// An answer that is certainly wrong for the current question (answers are never 0).
-const wrongOf = (s) => '0';
+// An answer that is certainly wrong for the current question (roots are never 100 and 200).
+const wrongOf = (s) => '100, 200';
 
-// --- challenge generation: one short quadratic or probability question
+// --- the default session asks only the hard quadratic question (no easy generator exists)
 {
+  ok(P.generateChallenge === undefined, 'no easy question generator is exported');
   const texts = new Set();
-  const kinds = new Set();
   let good = true;
-  const rng = lcg(42);
-  for (let i = 0; i < 3000; i++) {
-    const c = P.generateChallenge(rng);
-    const quad = /^What is the positive value of x if x² = (\d+)\?$/.exec(c.text);
-    const prob = /^A bag contains (\d+) (\w+) balls? and (\d+) (\w+) balls?\. What is the probability of picking (\w+)\?$/.exec(c.text);
-    if (quad) {
-      const root = Math.sqrt(Number(quad[1]));
-      if (!Number.isInteger(root) || root < 3 || root > 12 || c.answer.num !== root || c.answer.den !== 1) good = false;
-    } else if (prob) {
-      const [n1, n2] = [Number(prob[1]), Number(prob[3])];
-      const favourable = prob[5] === prob[2] ? n1 : n2;
-      if (prob[2] === prob[4] || n1 < 1 || n2 < 1 || ![2, 4, 5, 8, 10].includes(n1 + n2) || (prob[5] !== prob[2] && prob[5] !== prob[4])) good = false;
-      if (c.answer.num !== favourable || c.answer.den !== n1 + n2) good = false;
-      if (/1 \w+ balls|[02-9]\d* \w+ ball\b/.test(c.text)) good = false; // singular/plural wording
-    } else good = false;
-    if (c.text.length > 100) good = false;
-    kinds.add(quad ? 'quadratic' : 'probability');
-    texts.add(c.text);
+  for (let seed = 1; seed <= 300; seed++) {
+    const text = P.create({ rng: lcg(seed), now: () => 0, storage: null }).current().text;
+    texts.add(text);
+    try { solveParent(text); } catch (e) { good = false; }
+    if (/probability|positive value|bag/i.test(text) || !/x²/.test(text) || !/both answers/.test(text)) good = false;
   }
-  ok(good, '3000 generated questions all use the short quadratic or probability formats, with correct stored answers');
-  ok(kinds.size === 2, 'both quadratic and probability questions are generated');
-  ok(texts.size >= 60, 'values and colours are randomised, not one fixed question (' + texts.size + ' distinct)');
-  ok(P.generateChallenge(() => 0).text.includes('x² = 9?'), 'quadratic questions look like "What is the positive value of x if x² = 9?"');
-  const bag = P.generateChallenge(() => 0.99).text;
-  ok(/^A bag contains/.test(bag) && bag.includes('probability of picking'), 'probability questions look like "A bag contains … What is the probability of picking …?"');
+  ok(good, 'default sessions only ever show the two-root quadratic question (300 samples)');
+  ok(texts.size > 50, 'questions are varied (' + texts.size + ' distinct)');
+  ok(P.hard !== undefined && P.hard.current().text.includes('x²') && !P.hard.isUnlocked(), 'the bank-adjust session uses the same question type');
 }
 
 // --- no multiple choice, no leaked answer
 {
   const { s } = session();
   const c = s.current();
-  ok(Object.keys(c).join() === 'text' && !JSON.stringify(c).includes('options') && !/answer|choices/i.test(JSON.stringify(c)), 'the challenge exposes only its text: no options, answer or hint');
+  ok(Object.keys(c).join() === 'text' && !JSON.stringify(c).includes('options') && !/"(answer|choices|hint)/i.test(JSON.stringify(c)), 'the challenge exposes only its text: no options, answer or hint');
   ok(typeof c.text === 'string' && !s.isUnlocked(), 'starts locked');
 }
 
@@ -72,26 +56,13 @@ const wrongOf = (s) => '0';
   ok(r2.ok === true && s.isUnlocked(), 'the right answer unlocks (surrounding spaces tolerated)');
 }
 
-// --- equivalent answer formats
+// --- answer formats: both roots required, any order, fractions or decimals, one root is not enough
 {
-  // Finds a seed whose first question matches, and returns a function that makes a fresh session showing it.
-  const withQuestion = (test) => {
-    for (let i = 0; i < 5000; i++) {
-      const seed = i * 104729 + 12345;
-      const make = () => P.create({ rng: lcg(seed), now: () => 0, storage: memStorage() });
-      if (test(make().current().text)) return make;
-    }
-    throw new Error('no matching question found');
-  };
-  const probability = (num, den) => withQuestion(t => /probability/.test(t) && solveParent(t) === num + '/' + den);
-  const accepts = (make, typed) => { const s = make(); return s.submit(typed).ok === true; };
-  const threeQuarters = probability(3, 4), half = probability(1, 2);
-  ok(['3/4', '0.75', '.75', '75%', ' 3 / 4 ', '6/8', '0.750'].every(a => accepts(threeQuarters, a)), '3/4 is accepted as 3/4, 0.75, .75, 75%, 6/8 and with spaces');
-  ok(['1/2', '0.5', '.5', '50%', '2/4', '5/10'].every(a => accepts(half, a)), '1/2 is accepted as 1/2, 0.5, 50%, 2/4 and 5/10');
-  ok(['3/5', '0.74', '4/3', '1', '0', '75', '7/4'].every(a => !accepts(threeQuarters, a)), 'close or reversed values for 3/4 are rejected');
-  const quad = withQuestion(t => t.includes('x² = 49?'));
-  ok(['7', '7.0', '07'].every(a => accepts(quad, a)) && ['-7', '49', '6', '7/2'].every(a => !accepts(quad, a)), 'x² = 49 accepts 7 (also 7.0) and rejects -7, 49, 6, 7/2');
-  ok(P.sameValue(P.parseAnswer('0.75'), P.parseAnswer('3/4')) && P.sameValue(P.parseAnswer('75%'), P.parseAnswer('3/4')) && !P.sameValue(P.parseAnswer('0.7'), P.parseAnswer('2/3')), 'parseAnswer compares decimals, percentages and fractions exactly')
+  const mk = () => P.create({ rng: lcg(11), now: () => 0, storage: memStorage() });
+  const [r1, r2] = solveParent(mk().current().text).split(', ');
+  ok(mk().submit(`${r1}, ${r2}`).ok === true && mk().submit(`${r2};${r1}`).ok === true, 'both roots are accepted in either order');
+  ok(mk().submit(r1).reason === 'invalid' && mk().submit(`${r1}, ${r1}`).ok === false && mk().submit(`${r1}, 0.123`).ok === false, 'one root, a repeated root or a wrong second root is rejected');
+  ok(P.sameValue(P.parseAnswer('0.75'), P.parseAnswer('3/4')) && !P.sameValue(P.parseAnswer('0.7'), P.parseAnswer('2/3')), 'parseAnswer compares decimals and fractions exactly');
 }
 
 // --- a new challenge after every attempt
@@ -185,10 +156,9 @@ const wrongOf = (s) => '0';
   const d = h2.current().text; const [c1, c2] = solveHard(d).split(', ');
   const dec = (s) => (s.includes('/') ? String(Number(s.split('/')[0]) / Number(s.split('/')[1])) : s);
   ok([dec(c1), dec(c2)].every(v => Number.isFinite(Number(v))) && h2.submit(`${dec(c1)}, ${dec(c2)}`).ok === true || h2.submit(`${c1}, ${c2}`).ok === true, 'hard: fractions or exact decimals are accepted');
-  const easy = P.create({ rng: lcg(4), now: () => 0, storage: null });
-  const hard = P.create({ rng: lcg(4), now: () => 0, storage: null, generate: P.generateHardChallenge });
-  easy.submit(solveParent(easy.current().text));
-  ok(easy.isUnlocked() && !hard.isUnlocked() && P.hard.isUnlocked() === false, 'hard instance is separate: unlocking the normal check does not unlock it');
+  const other = P.create({ rng: lcg(4), now: () => 0, storage: null });
+  other.submit(solveParent(other.current().text));
+  ok(other.isUnlocked() && P.hard.isUnlocked() === false && P.isUnlocked() === false, 'sessions are separate: unlocking one does not unlock the shared default or the bank-adjust session');
   ok(P.parseRoots('-3, 1/2').length === 2 && P.parseRoots('−3, 1/2')[0].num === -3 && P.parseRoots('3') === null, 'parseRoots reads negatives and fractions');
 }
 

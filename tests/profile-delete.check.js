@@ -24,7 +24,7 @@ const before = raw();
 delBtn(0).click();
 ok(!hidden() && $('deleteParentAnswer').type === 'text' && !d.querySelector('#deleteParent select, #deleteParent input[type=radio]'), 'Delete shows a typed (free-text) parent question');
 const q1 = $('deleteParentChallenge').textContent;
-answer('0');
+answer('100, 200');
 ok(!$('deleteConfirmButton') && raw() === before && names().length === 2 && /Not correct/.test($('deleteParentMessage').textContent), 'wrong answer: no confirmation shown, nothing deleted');
 ok(w.MQParent.isUnlocked() === false, 'wrong answer leaves the parent lock closed');
 
@@ -58,3 +58,46 @@ ok(names().join() === 'Mia' && hidden() && w.MQParent.isUnlocked() === false, 'a
 ok(!$('profileList').textContent.includes('Leo') && $('profile1').options.length === 2, 'Profiles list and selectors are updated');
 delBtn(0).click();
 ok(!$('deleteConfirmButton') && names().length === 1, 'the next deletion needs a new verification');
+
+// --- every protected parent action: the one hard quadratic question, wrong/blank answers never run the action
+{
+  const { solveHard } = require('./parent-solver');
+  const P = w.MQParent, S = w.MQStore, R = w.MQReport;
+  const prof = () => S.getProfiles()[0];
+  const actions = {
+    'school grade': () => S.setSchoolGrade(prof(), 3),
+    'profile deletion': () => S.deleteProfile('does-not-exist'),
+    'reward settings': () => S.setRewardConfig({ base: 6 }),
+    'reward reset': () => S.resetRewardConfig(),
+    'redeem minutes': () => S.redeem(prof(), 1),
+    'backup import': () => S.applyBackup({ profiles: [] }, 'replace'),
+    'backup undo': () => S.restoreBackup(),
+    'progress report': () => R.build(prof()),
+    'report CSV': () => R.toCsv ? R.toCsv(prof()) : { denied: true }
+  };
+  const wrongs = ['100, 200', '', 'abc', '4', '1/0'];
+  const q = () => P.current().text;
+  P.lock();
+  ok(P.submit('100, 200').reason === 'wrong' && !P.isUnlocked(), 'a wrong pair of roots is rejected');
+  ok(/^(Solve|Find the roots of) .*x² .*= 0\. Type both answers/.test(q()) && !/probability|positive value|bag/.test(q()), 'the shared question is the hard quadratic (typed answers, no easy format)');
+  for (const [name, run] of Object.entries(actions)) {
+    P.lock();
+    ok(run().denied === true, `${name}: denied while locked`);
+    for (const bad of wrongs.slice(1)) P.submit(bad);   // blank / malformed answers (not counted as tries)
+    ok(!P.isUnlocked() && run().denied === true, `${name}: wrong/blank answers do not unlock it`);
+  }
+  P.hard.lock();
+  ok(S.adjustBalance(prof(), 5).denied === true, 'bank adjustment: denied while locked');
+  P.hard.submit('100, 200');
+  ok(S.adjustBalance(prof(), 5).denied === true, 'bank adjustment: wrong answer does not unlock it');
+  P.hard.submit(solveHard(P.hard.current().text));
+  ok(P.hard.isUnlocked() && !P.isUnlocked() && S.adjustBalance(prof(), 5).denied !== true, 'bank adjustment: correct answer unlocks only the adjustment session');
+  P.hard.lock();
+  P.lock();
+  P.submit(solveHard(q()));
+  ok(P.isUnlocked() && !P.hard.isUnlocked() && S.setSchoolGrade(prof(), 3).denied !== true, 'correct answer unlocks the shared check and runs the action (not the adjustment)');
+  P.lock();
+  // static guard: every UI verification box uses the shared mechanism; nobody supplies an easier question
+  const src = ['menus.js', 'bank-adjust.js', 'cloud.js'].map(f => fs.readFileSync(dir + f, 'utf8')).join('\n');
+  ok(!/generate\s*:|generateChallenge|opts\.generate/.test(src) && (src.match(/renderParentChallenge\(/g) || []).length >= 7, 'no UI code supplies its own question generator (all verification boxes use MQParent)');
+}

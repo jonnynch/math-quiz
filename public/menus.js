@@ -1148,7 +1148,7 @@
       const submit = () => {
         const result = Parent.submit(input.value);
         if (result.ok) { stop(); opts.onUnlocked(); return; }
-        if (result.reason === 'invalid') { show(opts.invalidText || 'Please type a number or a fraction such as 1/2.'); return; }
+        if (result.reason === 'invalid') { show(opts.invalidText || 'Type both answers separated by a comma, such as 2, -1/2.'); return; }
         if (opts.onWrong) opts.onWrong();
         notice = result.reason === 'cooldown'
           ? ''
