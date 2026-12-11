@@ -4,6 +4,7 @@
 const MAX_BODY = 1000000;            // bytes, same cap as a backup file in store.js
 const MAX_PROFILES = 20;             // per device (the app allows 8)
 const MAX_HISTORY = 1000;
+const MAX_LEARNING = 1000;            // learning records per profile (the app keeps 300)
 const MAX_VERSION = 2147483647;
 const ID_RE = /^[A-Za-z0-9_-]{1,30}$/;
 const KEY_RE = /^mqk_[A-Za-z0-9_-]{43}$/;
@@ -96,12 +97,14 @@ function parseSave(profileId, body) {
   if (!Array.isArray(p.history) || p.history.length > MAX_HISTORY) throw bad('profile.history must be a list.');
   for (const k of ['totals', 'bests', 'trophies', 'rewards', 'playzone']) if (!isObj(p[k])) throw bad(`profile.${k} must be an object.`);
   if (p.lastSetup !== null && !isObj(p.lastSetup)) throw bad('profile.lastSetup must be an object or null.');
+  // Learning records (optional: older app versions do not send them). Kept inside the progress section, so no new table.
+  if (p.learning !== undefined && !(isObj(p.learning) && Array.isArray(p.learning.answers) && p.learning.answers.length <= MAX_LEARNING)) throw bad('profile.learning must hold a list of answers.');
   return {
     baseVersion: body.baseVersion,
     schema: body.schema,
     columns: { name, avatar: p.avatar, schoolGrade: p.schoolGrade, created: p.created },
     sections: {
-      progress: { totals: p.totals, bests: p.bests, history: p.history, lastSetup: p.lastSetup },
+      progress: { totals: p.totals, bests: p.bests, history: p.history, lastSetup: p.lastSetup, ...(p.learning !== undefined ? { learning: p.learning } : {}) },
       stickers: { stickers: p.stickers, icon: p.icon },
       trophies: p.trophies,
       rewards: p.rewards,
@@ -120,7 +123,8 @@ function assemble(row, data) {
       id: row.id, name: row.name, avatar: row.avatar, icon: stickers.icon, created: row.client_created_at,
       stickers: stickers.stickers, totals: progress.totals, bests: progress.bests, history: progress.history,
       trophies: JSON.parse(data.trophies), lastSetup: progress.lastSetup, schoolGrade: row.school_grade,
-      rewards: JSON.parse(data.rewards), playzone: JSON.parse(data.playzone)
+      rewards: JSON.parse(data.rewards), playzone: JSON.parse(data.playzone),
+      ...(progress.learning ? { learning: progress.learning } : {})
     }
   };
 }

@@ -6,6 +6,7 @@
   'use strict';
 
   const Q = root.MQQuestions || (typeof require === 'function' ? require('./questions.js') : null);
+  const Learning = root.MQLearning || (typeof require === 'function' ? require('./learning.js') : null);
 
   const RECENT_GAMES = 10;
   const MAX_DAYS = 10;
@@ -137,7 +138,9 @@
       name: String(p.name || ''), avatar: String(p.icon && Array.isArray(p.stickers) && p.stickers.includes(p.icon) ? p.icon : (p.avatar || '')), state, notes,
       totals: { games, answers, correct, accuracy: percent(correct, answers) },
       saved: { games: detailed, missing: Math.max(0, games - detailed) },
-      time, byLevel, byTopic, byDay: days, trend: trendOf(history), recent
+      time, byLevel, byTopic, byDay: days, trend: trendOf(history), recent,
+      // Weak/strong topics from the per-question records (first-try accuracy; see learning.js).
+      learning: Learning ? Learning.analyse(p, Q.topicLabel) : null
     };
   }
 

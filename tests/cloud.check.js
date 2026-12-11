@@ -524,7 +524,7 @@ function fakeD1() {
     const dom = new JSDOM(html, { url: 'http://localhost/', runScripts: 'outside-only', pretendToBeVisual: true });
     const w = dom.window;
     prepare(w);
-    ['questions.js', 'trophies.js', 'parent.js', 'report.js', 'store.js', 'audio.js', 'menus.js', 'game.js'].forEach(f => w.eval(fs.readFileSync(path.join(PUBLIC, f), 'utf8')));
+    ['questions.js', 'trophies.js', 'learning.js', 'parent.js', 'report.js', 'store.js', 'audio.js', 'menus.js', 'game.js'].forEach(f => w.eval(fs.readFileSync(path.join(PUBLIC, f), 'utf8')));
     return { w, d: w.document, $: (id) => w.document.getElementById(id), close: () => w.close() };
   }
   let page = await pageWith(w => w.eval(fs.readFileSync(path.join(PUBLIC, 'cloud.js'), 'utf8')));   // the real module on localhost: off

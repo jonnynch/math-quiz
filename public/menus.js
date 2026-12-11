@@ -1409,6 +1409,31 @@
   const countText = (r) => `${r.games} ${r.games === 1 ? 'game' : 'games'} · ${r.correct} of ${r.answers} correct (${accuracyText(r.accuracy)})`;
   const reportDate = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date not saved');
 
+  // Learning Insights: strong topics, topics needing improvement, revision suggestions and the recent trend, from the
+  // first answer to each recent Grade 1-6 question. A topic is only rated once it has enough questions.
+  function renderLearning(body, learning) {
+    body.append(element('p', 'setting-title', 'Learning insights'));
+    if (!learning || !learning.hasData) {
+      body.append(element('p', 'empty-note', 'No Grade 1–6 questions have been tracked yet. Insights appear after some practice.'));
+      return;
+    }
+    body.append(element('p', 'setting-help', `Based on the first answer to each of the last ${learning.answers} tracked questions (Grade 1–6). A topic is only rated after ${learning.minSample} questions, so a few mistakes never label it weak.`));
+    body.append(element('p', 'setting-title', `First-try accuracy: ${learning.accuracy}% (${learning.firstCorrect} of ${learning.answers})`));
+    if (learning.trend) {
+      const t = learning.trend;
+      const word = t.direction === 'up' ? 'Improving' : t.direction === 'down' ? 'Lower recently' : 'Steady';
+      body.append(element('p', 'setting-help', `${word}: ${t.recent}% in the latest ${t.recentAnswers} questions, ${t.earlier}% before that.`));
+    }
+    const line = (t) => `${t.label}: ${t.accuracy}% first try · ${t.answers} questions`;
+    const withMisses = (t) => `${line(t)} · ${t.misses} wrong first ${t.misses === 1 ? 'answer' : 'answers'} (${t.recentMisses} of the latest ${t.recentAnswers})`;
+    body.append(reportList('Strong topics', learning.strong.map(t => ({ text: line(t), accuracy: t.accuracy })), 'None yet. A topic is strong at 90% or more first try, after at least 10 questions.'));
+    body.append(reportList('Needs improvement', learning.needsWork.map(t => ({ text: withMisses(t), accuracy: t.accuracy })), 'No topic is clearly weak right now.'));
+    body.append(reportList('Suggested for revision', learning.revise.map(t => ({ text: `${withMisses(t)}${t.reason === 'developing' ? ' · still developing' : ''}`, accuracy: t.accuracy })), 'Nothing to revise yet. Keep practising.'));
+    if (learning.insufficient.length) {
+      body.append(reportList('Not enough questions yet', learning.insufficient.map(t => ({ text: `${t.label}: ${t.answers} ${t.answers === 1 ? 'question' : 'questions'} so far (${t.needed} more to rate)` })), ''));
+    }
+  }
+
   function renderReportBody(report, profile) {
     const body = $('reportBody');
     body.innerHTML = '';
@@ -1432,6 +1457,7 @@
       });
       body.append(rewardStats);
     }
+    renderLearning(body, report.learning);
     if (report.state !== 'detailed') return;
     if (report.trend) {
       const t = report.trend;

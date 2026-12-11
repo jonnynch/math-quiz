@@ -2972,6 +2972,7 @@
       case 'shapes': q = makeShapesQuestion(grade); break;
       default: q = arithmeticQuestion(grade, name);
     }
+    q.category = name;   // the topic this question really came from (Mixed All resolves to one); used by learning insights
     if (grade === 1 && !q.tier) q.tier = 2;   // Grade 1 is one pool: easier tiers are dealt first (see createQuestionDeck)
     return q;
   }
