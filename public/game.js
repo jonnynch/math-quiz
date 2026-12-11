@@ -277,6 +277,7 @@
       player.lockedOut = false;
       player.answeredThisRound = false;
       player.firstTapCorrect = null;
+      player.learningRecord = null;
       const question = nextQuestionFor(player);
       boards.append(createQuestionBoard(player, question));
     });
@@ -857,6 +858,8 @@
       player.firstTapCorrect = correct;
       player.stats.timedQuestions += 1;
       player.stats.totalSeconds += (performance.now() - state.roundStart) / 1000;
+      // Learning insights: remember the first answer (topic, grade, right/wrong, time) on the profile; saved with the round.
+      if (player.profile) player.learningRecord = Store.recordLearning(player.profile, player.currentQuestion, player.difficulty, correct, (performance.now() - state.roundStart));
       // Screen-time bank: only this first answer counts for the question; retries are never reported.
       if (player.rewardGrade) {
         const rewarded = Store.rewardAnswer(player.profile, state.sessionId, player.rewardGrade, correct, player.topic);
@@ -921,6 +924,7 @@
     // First correct tap locks all players' answer buttons immediately.
     state.locked = true;
     player.score += 1;
+    if (player.learningRecord) player.learningRecord.ok = 1;   // solved eventually (a retry after a wrong first answer)
 
     // Streak: consecutive questions answered correctly. In 1 vs 1, winning a round also ends the
     // other player's streak. Streaks never change the score, so 1 vs 1 stays fair.

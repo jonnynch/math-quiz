@@ -100,6 +100,8 @@
 
   // Trophy rules live in trophies.js (loaded first in the browser; required directly in Node tests).
   const Trophies = root.MQTrophies || (typeof require === 'function' ? require('./trophies.js') : null);
+  // Per-question learning records live in learning.js (loaded before this file in the browser).
+  const Learning = root.MQLearning || (typeof require === 'function' ? require('./learning.js') : null);
 
   let available = true;
   const changeListeners = [];   // see onChange(): lets cloud.js hear about every successful save without touching game code
@@ -308,6 +310,8 @@
       bests,
       history,
       trophies: Trophies ? Trophies.cleanAll(raw.trophies) : {},
+      // Added later, no schema bump: older profiles and backups have none and simply start with an empty list.
+      learning: Learning ? Learning.clean(raw.learning) : { answers: [] },
       lastSetup: last,
       schoolGrade: isRewardGrade(raw.schoolGrade) ? raw.schoolGrade : null,
       rewards: cleanRewards(raw.rewards),
@@ -743,6 +747,14 @@
       return { isNew: better, first: better && !previous, best, saved: better ? save() : true };
     },
     save,
+
+    // Learning insights: records the FIRST answer to a Grade 1-6 question on the profile (see learning.js) and returns the
+    // record (the caller sets `ok = 1` on it if the question is later solved), or null when it is not tracked. Does not
+    // save by itself: the game saves at the end of every question and game, exactly like trophies.
+    recordLearning(profile, question, difficulty, firstCorrect, ms) {
+      if (!Learning || !profile || !profile.learning) return null;
+      return Learning.add(profile.learning, Learning.make(question, difficulty, firstCorrect, ms));
+    },
 
     // ---------- backup and restore ----------
     // A backup file is plain JSON: { app, schema, exportedAt, settings, profiles }.

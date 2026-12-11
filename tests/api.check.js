@@ -126,6 +126,14 @@ function fakeD1() {
   ok(saved.status === 200 && saved.data.version === 1 && saved.data.dataVersion === 1, 'first save creates version 1');
   const got = await call('GET', '/api/v1/profiles/pMia', { key: K });
   ok(got.status === 200 && got.data.version === 1 && JSON.stringify(got.data.profile) === JSON.stringify(mia) && got.data.schema === 2, 'saved profile (progress, stickers, trophies, screen time, playzone) reads back unchanged');
+  // Learning records ride inside the progress section (own device, so the checks below are unaffected).
+  const KL = (await register()).deviceKey;
+  const withLearning = profile({ learning: { answers: [{ t: 5, g: 3, c: 'fractions', f: 0, ok: 1, ms: 900 }, { t: 4, g: 3, c: 'add', d: 2, f: 1, ok: 1 }] } });
+  const savedL = await put(KL, 'pMia', 0, withLearning);
+  const gotL = await call('GET', '/api/v1/profiles/pMia', { key: KL });
+  ok(savedL.status === 200 && gotL.data.profile.learning && JSON.stringify(gotL.data.profile) === JSON.stringify(withLearning), 'learning records are saved with the progress section and read back unchanged');
+  ok(!('learning' in got.data.profile), 'a profile saved by an older app (no learning records) still reads back without them');
+  ok((await put(KL, 'pMia', gotL.data.version, { ...withLearning, learning: 'oops' })).status === 400 && (await put(KL, 'pMia', gotL.data.version, { ...withLearning, learning: { answers: new Array(1001).fill({}) } })).status === 400, 'invalid learning data is rejected');
   const list = await call('GET', '/api/v1/profiles', { key: K });
   ok(list.data.profiles.length === 1 && list.data.dataVersion === 1 && list.data.profiles[0].profile.name === 'Mia', 'profile list returns all profiles with the data version');
   const ver = await call('GET', '/api/v1/version', { key: K });
