@@ -208,7 +208,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   const importUnlock=()=>{ $('importParentAnswer').value=solveParent($('importParentChallenge').textContent); click(d.querySelector('#backupParent .primary-button')); };
   click($('importMergeButton'));
   ok(store().profiles.length===1&&!$('backupParent').classList.contains('hidden')&&!!$('importParentChallenge'),'merge without verification changes nothing and asks the parent question');
-  $('importParentAnswer').value='1'; click(d.querySelector('#backupParent .primary-button'));
+  $('importParentAnswer').value='100, 200'; click(d.querySelector('#backupParent .primary-button'));
   ok(store().profiles.length===1&&$('importParentMessage').textContent.includes('Not correct'),'a wrong answer does not import');
   importUnlock();
   ok(store().profiles.length===2&&store().profiles.some(p=>p.name==='Nina'),'merge adds the new profile after verification');
@@ -303,7 +303,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   ok(!!$('parentChallenge')&&!$('redeemMinutes')&&$('bankSettings').classList.contains('hidden')&&$('bankBody').textContent.includes('Available now')&&!$('bankBody').textContent.includes('Earned in total')&&!$('bankBody').textContent.includes('Redeemed'),'locked bank: balance and history stay visible; redeem box and Parent settings are hidden');
   ok(!$('bankBody').querySelector('.bank-lock button.answer-button')&&$('bankBody').querySelectorAll('.bank-lock input').length===1,'the challenge has a typed answer box and no multiple-choice options');
   const firstQ=$('parentChallenge').textContent;
-  $('parentAnswer').value='1'; click(unlockBtn());
+  $('parentAnswer').value='100, 200'; click(unlockBtn());
   ok(!$('redeemMinutes')&&$('parentChallenge').textContent!==firstQ&&$('parentMessage').textContent.includes('Not correct'),'a wrong answer shows an error and a new question');
   ok(w.MQStore.redeem(w.MQStore.getProfile(earnerId),5).denied===true&&bankOf().redeemed===0,'redeeming by a direct call is refused while locked');
   $('parentAnswer').value=solveParent($('parentChallenge').textContent);
@@ -329,7 +329,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   ok($('bankSettingsMessage').textContent.includes('back to the defaults')&&w.MQStore.getRewardConfig().minBatch===20,'reset settings succeeds when saving works');
   // three wrong answers: cooldown message, disabled box, and a reopened bank is still locked out
   click($('bankClose')); click($('bankButton'));
-  for(let i=0;i<3;i++){ $('parentAnswer').value='1'; click(unlockBtn()); }
+  for(let i=0;i<3;i++){ $('parentAnswer').value='100, 200'; click(unlockBtn()); }
   ok($('parentAnswer').disabled&&unlockBtn().disabled&&$('parentMessage').textContent.includes('wait'),'three wrong answers disable the answer box and show a cooldown message');
   click($('bankClose')); click($('bankButton'));
   ok($('parentAnswer').disabled&&!$('redeemMinutes'),'reopening the bank during the cooldown is still locked out');

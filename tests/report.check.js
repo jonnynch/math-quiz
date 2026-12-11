@@ -142,7 +142,7 @@ Parent.lock();
 
   click($('reportButton'));
   ok(!$('reportModal').classList.contains('hidden') && !!$('reportChallenge') && $('reportContent').classList.contains('hidden') && $('reportBody').textContent === '', 'Progress opens locked: question shown, no report content');
-  $('reportAnswer').value = '1'; click(d.querySelector('#reportLock .primary-button'));
+  $('reportAnswer').value = '100, 200'; click(d.querySelector('#reportLock .primary-button'));
   ok($('reportContent').classList.contains('hidden') && !!$('reportChallenge') && $('reportMessage'), 'a wrong answer keeps the report hidden');
   $('reportAnswer').value = solveParent($('reportChallenge').textContent); click(d.querySelector('#reportLock .primary-button'));
   ok(!$('reportContent').classList.contains('hidden') && $('reportProfile').options.length === 2, 'correct answer shows the report with a saved-profile picker only');
