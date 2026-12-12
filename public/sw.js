@@ -6,7 +6,7 @@
 
 // Bump VERSION whenever the FILES list below changes (new, renamed or removed files).
 // Edited files do not need a bump: they are refreshed in the cache every time they are fetched.
-const VERSION = '2026-12-12.2';
+const VERSION = '2026-12-12.3';
 const CACHE = `mathquiz-${VERSION}`;
 const FILES = [
   './', 'index.html', 'style.css', 'questions.js', 'trophies.js', 'learning.js', 'parent.js', 'report.js', 'store.js', 'cloud.js', 'audio.js', 'menus.js', 'playzone.js', 'rankings.js', 'bank-adjust.js', 'pz-designer.js', 'pz-reaction.js', 'pz-balloon.js', 'pz-whack.js', 'pz-dotdot-data.js', 'pz-dotdot.js', 'game.js', 'nav.js', 'pwa.js',

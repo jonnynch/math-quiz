@@ -179,22 +179,22 @@ const play = (S, p, id, grade, topic, n, right) => { for (let i = 0; i < n; i++)
   w.MQMenus.refreshProfileSelects();
 
   change($('difficulty1'), 'grade3');
-  ok(opts('topic1') === 'all' && text('topic1') === 'Mixed All Questions', 'guest: only Mixed All Questions, no multiplier shown');
+  ok(opts('topic1') === 'all' && text('topic1') === 'Mixed All Questions', 'guest: only Mixed All Questions');
   change($('profile1'), newKid.id); change($('difficulty1'), 'grade3');
-  ok(opts('topic1') === 'all' && text('topic1') === 'Mixed All Questions · 1.2×', 'a profile without Learning data: Targeted Revision is hidden completely, Mixed All shows 1.2×');
+  ok(opts('topic1') === 'all' && text('topic1') === 'Mixed All Questions', 'a profile without Learning data: Targeted Revision is hidden completely');
   change($('profile1'), weakKid.id); change($('difficulty1'), 'grade3');
-  ok(opts('topic1') === 'all,revise' && text('topic1') === 'Mixed All Questions · 1.2×|Targeted Revision · 1.32×', 'a profile with weak topics: both options with actual multipliers: ' + text('topic1'));
+  ok(opts('topic1') === 'all,revise' && text('topic1') === 'Mixed All Questions|Targeted Revision', 'a profile with weak topics: both options, labels without multipliers');
   change($('difficulty1'), 'grade1');
-  ok(text('topic1') === 'Mixed All Questions · 0.5×|Targeted Revision · 0.55×', 'multipliers refresh when the grade changes (Grade 1 for a Grade 2 child)');
+  ok(opts('topic1') === 'all,revise' && !text('topic1').includes('×'), 'no multiplier labels on the options (Grade 1 for a Grade 2 child)');
   change($('difficulty1'), 'grade3'); change($('topic1'), 'revise');
   ok($('topic1').value === 'revise', 'Targeted Revision can be selected');
   change($('profile1'), newKid.id);
   ok($('topic1').value === 'all' && opts('topic1') === 'all', 'switching to a profile without eligibility safely returns to Mixed All Questions');
   change($('profile1'), weakKid.id);
   weakKid.schoolGrade = 3; S.save(); change($('difficulty1'), 'grade3');
-  ok(text('topic1').startsWith('Mixed All Questions · 1.2×'), 'school grade changes are reflected (Grade 3 for a Grade 3 child: no reduction)');
+  ok(!text('topic1').includes('×') && S.formatMultiplier(S.optionMultiplier(3, weakKid, 'revise')) === '1.32×', 'school grade changes: still no labels; the underlying multiplier is unchanged');
   S.getSettings().rewards.grades[2] = 1.5; change($('difficulty1'), 'grade3');
-  ok(text('topic1') === 'Mixed All Questions · 1.5×|Targeted Revision · 1.65×', 'parent-adjusted game-grade multipliers are shown');
+  ok(!text('topic1').includes('×') && S.formatMultiplier(S.optionMultiplier(3, weakKid, 'revise')) === '1.65×', 'parent-adjusted multipliers still feed the calculation; options show no labels');
   S.getSettings().rewards.grades[2] = 1.2;
   // eligibility appears automatically after more history
   change($('profile1'), newKid.id); change($('difficulty1'), 'grade3');
@@ -208,9 +208,9 @@ const play = (S, p, id, grade, topic, n, right) => { for (let i = 0; i < n; i++)
   d.querySelector('[data-mode=versus]').click();
   change($('profile1'), weakKid.id); change($('profile2'), newKid.id);
   change($('difficulty1'), 'grade1'); change($('difficulty2'), 'grade3');
-  ok(text('topic1') === 'Mixed All Questions · 0.5×|Targeted Revision · 0.55×' && text('topic2').startsWith('Mixed All Questions · 1.2×'), 'versus: each player has own grade, profile and multipliers');
+  ok(text('topic1') === 'Mixed All Questions|Targeted Revision' && text('topic2') === 'Mixed All Questions|Targeted Revision', 'versus: each player has own options, labels without multipliers');
   change($('profile2'), ''); 
-  ok(opts('topic2') === 'all' && text('topic2') === 'Mixed All Questions', 'versus: a guest never gets Targeted Revision or a multiplier');
+  ok(opts('topic2') === 'all' && text('topic2') === 'Mixed All Questions', 'versus: a guest never gets Targeted Revision');
   for (const lv of ['toddler', 'age4', 'age5', 'age6']) { change($('difficulty1'), lv); if (!$('topicRow1').classList.contains('hidden')) ok(false, 'no practice row for ' + lv); }
   ok($('topicRow1').classList.contains('hidden'), 'age levels have no practice options (unchanged)');
 

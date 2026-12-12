@@ -109,7 +109,6 @@
 
   // Practice options (Grade 1-6 only; the age levels keep their own fixed activity): Mixed All Questions, and Targeted
   // Revision only while the selected saved profile has weak/developing topics (Learning Insights) that this grade offers.
-  // Beside each option: the reward multiplier (game grade x school grade x practice mode) for a saved profile.
   const Learning = window.MQLearning;
   const PRACTICE = [[Q.DEFAULT_TOPIC, 'Mixed All Questions'], [Q.REVISE_TOPIC, 'Targeted Revision']];
 
@@ -142,8 +141,7 @@
     available.forEach(([value, label]) => {
       const option = document.createElement('option');
       option.value = value;
-      const mult = profile ? Store.optionMultiplier(Q.gradeOf(difficulty), profile, value) : null;
-      option.textContent = mult === null ? label : `${label} · ${Store.formatMultiplier(mult)}`;
+      option.textContent = label;
       select.append(option);
     });
     select.value = available.some(([value]) => value === keep) ? keep : Q.DEFAULT_TOPIC;   // lost eligibility -> Mixed All
