@@ -92,6 +92,7 @@
       button.setAttribute('aria-pressed', String(selected));
     });
     playerTwoConfig.classList.toggle('hidden', mode !== 'versus');
+    refreshPractice();
   }
 
   // ---------- level and topic selectors ----------
@@ -106,30 +107,54 @@
     select.value = selected;
   }
 
-  // Topics exist only for Grade 1-6; the age levels keep their own fixed activity.
+  // Practice options (Grade 1-6 only; the age levels keep their own fixed activity): Mixed All Questions, and Targeted
+  // Revision only while the selected saved profile has weak/developing topics (Learning Insights) that this grade offers.
+  // Beside each option: the reward multiplier (game grade x school grade x practice mode) for a saved profile.
+  const Learning = window.MQLearning;
+  const PRACTICE = [[Q.DEFAULT_TOPIC, 'Mixed All Questions'], [Q.REVISE_TOPIC, 'Targeted Revision']];
+
+  // The saved profile that will play as this player (in 1 vs 1, the same profile twice means Player 2 is a guest).
+  function playerProfile(number) {
+    const profile = Menus.selectedProfile(number);
+    return number === 2 && profile && Menus.selectedProfile(1) && Menus.selectedProfile(1).id === profile.id ? null : profile;
+  }
+
+  // Weighted weak topics for this profile and grade; empty = Targeted Revision is not available.
+  function revisionTargets(profile, difficulty) {
+    if (!profile || !Learning || !Q.isGrade(difficulty)) return [];
+    const offered = Q.topicsFor(difficulty).map(t => t.value).filter(t => t !== Q.DEFAULT_TOPIC);
+    return Learning.revisionTargets(Learning.analyse(profile, Q.topicLabel), offered);
+  }
+
   function refreshTopicSelect(number, preferred) {
     const difficulty = $('difficulty' + number).value;
     const row = $('topicRow' + number);
     const select = $('topic' + number);
-    const topics = Q.topicsFor(difficulty);
-    if (!topics.length) {
+    if (!Q.isGrade(difficulty)) {
       row.classList.add('hidden');
       select.innerHTML = '';
       return;
     }
     const keep = preferred || select.value;
+    const profile = playerProfile(number);
+    const available = revisionTargets(profile, difficulty).length ? PRACTICE : PRACTICE.slice(0, 1);
     select.innerHTML = '';
-    topics.forEach(topic => {
+    available.forEach(([value, label]) => {
       const option = document.createElement('option');
-      option.value = topic.value;
-      option.textContent = topic.label;
+      option.value = value;
+      const mult = profile ? Store.optionMultiplier(Q.gradeOf(difficulty), profile, value) : null;
+      option.textContent = mult === null ? label : `${label} · ${Store.formatMultiplier(mult)}`;
       select.append(option);
     });
-    select.value = topics.some(t => t.value === keep) ? keep : Q.DEFAULT_TOPIC;
+    select.value = available.some(([value]) => value === keep) ? keep : Q.DEFAULT_TOPIC;   // lost eligibility -> Mixed All
     row.classList.remove('hidden');
   }
+  const refreshPractice = () => [1, 2].forEach(n => refreshTopicSelect(n));
 
-  const topicValue = (number) => Q.normaliseTopic($('difficulty' + number).value, $('topic' + number).value);
+  // The practice mode this player really starts with. Anything else (or no usable revision topics) is Mixed All Questions.
+  const topicValue = (number) => (
+    $('topic' + number).value === Q.REVISE_TOPIC && revisionTargets(playerProfile(number), $('difficulty' + number).value).length
+      ? Q.REVISE_TOPIC : Q.DEFAULT_TOPIC);
 
   // Choosing a saved profile brings back the level and topic that child played last.
   function applyProfileSetup(number, profile) {
@@ -138,10 +163,22 @@
     $('difficulty' + number).value = last.difficulty;
     refreshTopicSelect(number, last.topic);
   }
+  // Switching profile refreshes the options straight away, even for a profile with no saved setup.
+  function onProfileChosen(number, profile) {
+    applyProfileSetup(number, profile);
+    refreshPractice();
+  }
 
   // ---------- question banks and players ----------
-  async function loadQuestionSet(difficulty, topic) {
-    const key = `${difficulty}|${topic}`;
+  const setKeyFor = (number, difficulty, topic) => (topic === Q.REVISE_TOPIC ? `${difficulty}|${topic}|${number}` : `${difficulty}|${topic}`);
+
+  async function loadQuestionSet(number, difficulty, topic, profile) {
+    const key = setKeyFor(number, difficulty, topic);
+    // Targeted Revision is built fresh for every game from the profile's current weak topics (never cached).
+    if (topic === Q.REVISE_TOPIC) {
+      state.questionSets[key] = Q.buildRevisionBank(difficulty, revisionTargets(profile, difficulty));
+      return state.questionSets[key];
+    }
     if (state.questionSets[key]) return state.questionSets[key];
     // Build a fresh bank locally in the browser. No JSON files, server API or internet needed.
     // De-duplicated, so the same question is not dealt twice before the whole bank has been used.
@@ -150,7 +187,7 @@
   }
 
   function createPlayer(number, difficulty, topic, profile) {
-    const key = `${difficulty}|${topic}`;
+    const key = setKeyFor(number, difficulty, topic);
     return {
       id: number,
       name: profile ? `${Store.profileIcon(profile)} ${profile.name}` : `Player ${number}`,
@@ -169,9 +206,9 @@
       trophies: [],            // trophies unlocked during this game (for the result card)
       firstTapCorrect: null,   // was the first answer tapped on this question correct?
       stats: { taps: 0, correctTaps: 0, timedQuestions: 0, totalSeconds: 0 },
-      // Screen-time rewards: only saved profiles playing Grade 1-6 on Mixed All Questions can earn
-      // (age levels, individual topics and guests never do). Store.rewardAnswer enforces this again.
-      rewardGrade: profile && Q.isGrade(difficulty) && topic === Store.REWARD_TOPIC ? Q.gradeOf(difficulty) : null,
+      // Screen-time rewards: only saved profiles playing Grade 1-6 on Mixed All Questions or Targeted Revision can earn
+      // (age levels and guests never do). Store.rewardAnswer enforces this again and records the practice mode.
+      rewardGrade: profile && Q.isGrade(difficulty) && Store.isRewardEligible(Q.gradeOf(difficulty), topic) ? Q.gradeOf(difficulty) : null,
       color: number === 1 ? 'blue' : 'orange'
     };
   }
@@ -194,8 +231,8 @@
     if (p1 && p2 && p1.id === p2.id) p2 = null;
     try {
       await Promise.all(versus
-        ? [loadQuestionSet(d1, t1), loadQuestionSet(d2, t2)]
-        : [loadQuestionSet(d1, t1)]);
+        ? [loadQuestionSet(1, d1, t1, p1), loadQuestionSet(2, d2, t2, p2)]
+        : [loadQuestionSet(1, d1, t1, p1)]);
 
       state.sessionId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       state.rewardSaveFailed = false;
@@ -1172,6 +1209,10 @@
     $('difficulty' + n).addEventListener('change', () => refreshTopicSelect(n));
     refreshTopicSelect(n);
   });
+  // Eligibility and multipliers depend on saved data that can change elsewhere (a finished game, the Parent Area,
+  // another profile): refresh whenever the set-up screen is shown again.
+  new MutationObserver(() => { if (!setupPanel.classList.contains('hidden')) refreshPractice(); })
+    .observe(setupPanel, { attributes: true, attributeFilter: ['class'] });
 
   document.querySelectorAll('.mode-button').forEach(button => {
     button.addEventListener('click', () => setMode(button.dataset.mode));
@@ -1184,7 +1225,7 @@
   $('rematchButton').addEventListener('click', startGame);
   $('changeSetupButton').addEventListener('click', changeSetup);
 
-  Menus.onProfileChosen = applyProfileSetup;
+  Menus.onProfileChosen = onProfileChosen;
   Menus.init();
   setMode('solo');
   setLength('endless');

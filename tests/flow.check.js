@@ -30,20 +30,19 @@ const {solveParent}=require('./parent-solver');
 const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text));
 
 (async()=>{
+  // Mixed All draws from every topic; these tests use the (solvable) tables bank so answers can be derived, while the
+  // practice value stays 'all'.
+  const realBank=w.MQQuestions.buildQuestionBank;
+  w.MQQuestions.buildQuestionBank=(lv,topic,n)=>realBank(lv,topic==='all'?'tables':topic,n);
   // ---- topics only for grades
   const topicIds=s=>[...$(s).options].map(o=>o.value);
   ok(!$('topicRow1').classList.contains('hidden'),'topic row visible for default Grade 3');
   ok(topicIds('topic1')[0]==='all'&&$('topic1').options[0].textContent==='Mixed All Questions','Mixed All Questions is the first topic option');
   ok($('topic1').value==='all'&&$('topic2').value==='all','Mixed All Questions is selected by default for both players');
-  ok(topicIds('topic1').join()==='all,mixed,add,sub,mul,div,tables,numbers,patterns,data,fractions,money,clock,shapes','Grade 3 offers its documented topics, including Mixed All Questions and no Comparing numbers');
-  change($('difficulty1'),'grade1');
-  ok(topicIds('topic1').join()==='all,mixed,add,sub,numbers,fractions,money,clock,shapes','Grade 1 excludes multiplication, division, times tables and comparing');
-  change($('difficulty1'),'grade5');
-  ok(topicIds('topic1').join()==='all,mixed,add,sub,mul,div,numbers,decimals,percentages,ratio,probability,fractions,shapes','Grade 5 offers its documented arithmetic, number and higher-grade topics');
-  change($('difficulty1'),'grade3'); change($('topic1'),'tables'); change($('difficulty1'),'grade5');
-  ok($('topic1').value==='all','a topic the new level does not offer falls back to Mixed All Questions');
-  change($('topic1'),'mixed'); change($('difficulty1'),'grade6');
-  ok($('topic1').value==='mixed','an explicitly chosen topic is kept when the new level still offers it');
+  ok(topicIds('topic1').join()==='all'&&topicIds('topic2').join()==='all','a profile-less (guest) player is offered only Mixed All Questions: no individual topics, no Targeted Revision');
+  change($('difficulty1'),'grade1'); ok(topicIds('topic1').join()==='all','Grade 1 offers only Mixed All Questions');
+  change($('difficulty1'),'grade6'); ok(topicIds('topic1').join()==='all'&&$('topic1').value==='all','Grade 6 offers only Mixed All Questions');
+  change($('topic1'),'tables'); ok($('topic1').value==='','an individual topic can no longer be selected');
   change($('topic1'),'all');
   for(const lv of ['toddler','age4','age5','age6']){ change($('difficulty1'),lv); ok($('topicRow1').classList.contains('hidden'),`no topic row for ${lv}`); }
   change($('difficulty1'),'grade3');
@@ -69,11 +68,11 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   click($('profilesClose'));
 
   // ---- play solo as first profile: Grade 2 times tables
-  change($('difficulty1'),'grade2'); change($('topic1'),'tables');
+  change($('difficulty1'),'grade2');
   click($('startButton')); await sleep(80);
   const mia=()=>store().profiles[0];
   ok(d.querySelector('.score-name').textContent.includes('<b>Mia'),'scoreboard shows the profile name');
-  ok(d.querySelector('.score-detail').textContent==='Grade 2 · Times tables','scoreboard shows level and topic');
+  ok(d.querySelector('.score-detail').textContent==='Grade 2 · Mixed All Questions','scoreboard shows level and topic');
   ok(d.body.classList.contains('playing'),'playing class set');
   tap(answerBtn()); await sleep(900);
   ok(!d.querySelector('.streak-badge'),'no streak badge after 1 correct');
@@ -90,10 +89,10 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   const st=mia();
   ok(st.totals.games===1&&st.totals.correct===4&&st.totals.taps===5&&st.totals.correctTaps===4&&st.totals.bestStreak===3,'profile totals saved: '+JSON.stringify(st.totals));
   ok(st.trophies.grade2&&st.trophies.grade2.completed===4&&st.trophies.grade2.correct===3&&st.trophies.grade2.streak===0&&st.trophies.grade2.best===3,'trophy progress: 4 completed, 3 correct first tries (the retried question is completed but not correct): '+JSON.stringify(st.trophies.grade2));
-  ok(st.learning.answers.length===4&&st.learning.answers.every(a=>a.g===2&&a.c==='tables')&&st.learning.answers.filter(a=>a.f===1).length===3&&st.learning.answers.filter(a=>a.f===0&&a.ok===1).length===1,'learning records: 4 questions, 3 right first time, 1 wrong first answer solved on a retry: '+JSON.stringify(st.learning.answers));
-  ok(st.history.length===1&&st.history[0].level==='grade2'&&st.history[0].topic==='tables'&&st.history[0].mode==='solo','game added to history');
+  ok(st.learning.answers.length===4&&st.learning.answers.every(a=>a.g===2&&typeof a.c==='string')&&st.learning.answers.filter(a=>a.f===1).length===3&&st.learning.answers.filter(a=>a.f===0&&a.ok===1).length===1,'learning records: 4 questions, 3 right first time, 1 wrong first answer solved on a retry: '+JSON.stringify(st.learning.answers));
+  ok(st.history.length===1&&st.history[0].level==='grade2'&&st.history[0].topic==='all'&&st.history[0].mode==='solo','game added to history');
   ok(Number.isInteger(st.history[0].played)&&st.history[0].played>=1,'game history records the seconds actually played');
-  ok(st.lastSetup.difficulty==='grade2'&&st.lastSetup.topic==='tables','last level and topic remembered');
+  ok(st.lastSetup.difficulty==='grade2'&&st.lastSetup.topic==='all','last level and topic remembered');
   const card=$('finalScores').textContent;
   ok(card.includes('⭐')&&card.includes('Best streak')&&card.includes('🔥 3')&&card.includes('New stickers'),'result card shows stars, best streak and new stickers');
   ok(d.querySelector('.star-rating').textContent==='⭐⭐☆','4 of 5 answers correct = 80% → 2 stars');
@@ -102,7 +101,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   click($('changeSetupButton'));
   change($('profile1'),''); change($('difficulty1'),'age5');
   change($('profile1'),mia().id);
-  ok($('difficulty1').value==='grade2'&&$('topic1').value==='tables','choosing the profile restores Grade 2 · Times tables');
+  ok($('difficulty1').value==='grade2'&&$('topic1').value==='all','choosing the profile restores Grade 2 · Mixed All Questions');
 
   // ---- an old saved Comparing-numbers selection (Grade 1-4) loads safely and falls back to Mixed All Questions
   w.MQStore.getProfile(mia().id).lastSetup={difficulty:'grade3',topic:'compare'};
@@ -120,7 +119,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   change($('profile2'),leoId);
   ok([...$('profile1').options].find(o=>o.value===leoId).disabled===true,'Player 1 cannot pick the profile Player 2 chose');
   ok([...$('profile2').options].find(o=>o.value===mia().id).disabled===true,'Player 2 cannot pick the profile Player 1 chose');
-  change($('difficulty2'),'grade3'); change($('topic2'),'tables'); change($('difficulty1'),'grade3'); change($('topic1'),'tables');
+  change($('difficulty2'),'grade3'); change($('difficulty1'),'grade3');
   w.MQTrophies.TARGETS.grade3={bronze:1,silver:1,gold:2}; // tiny targets so unlocking can be seen in this test
   click(d.querySelector('[data-length=timed]')); $('duration').innerHTML='<option value="1" selected>1</option>';
   click($('startButton')); await sleep(80);
@@ -129,7 +128,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   ok(d.querySelector('.score-card.orange')&&true,'scoreboard rendered');
   await sleep(1300);
   ok(!$('resultPanel').classList.contains('hidden')&&$('resultEyebrow').textContent.includes('TIME'),'timed versus game ended');
-  ok(mia().bests['grade3|tables|1']===1,'best timed score recorded for the level/topic: '+JSON.stringify(mia().bests));
+  ok(mia().bests['grade3|all|1']===1,'best timed score recorded for the level/topic: '+JSON.stringify(mia().bests));
   ok(store().profiles[1].history.length===0&&store().profiles[1].totals.games===0,'player 2 (never tapped) not recorded');
   ok(mia().trophies.grade3.completed===1&&mia().trophies.grade3.correct===1&&mia().trophies.grade3.unlocked.slice().sort().join()==='bronze,silver','1 vs 1: the winner is credited and unlocks bronze + silver');
   ok(!store().profiles[1].trophies.grade3,'1 vs 1: the player who never answered gets no trophy progress');
@@ -255,7 +254,7 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   // ---- guest streak stickers are not saved
   change($('profile1'),''); change($('profile2'),'');
   click(d.querySelector('[data-mode=solo]')); click(d.querySelector('[data-length=endless]'));
-  change($('difficulty1'),'grade3'); change($('topic1'),'tables');
+  change($('difficulty1'),'grade3');
   const gamesBefore=store().profiles[0].totals.games, countBefore=store().profiles.length;
   click($('startButton')); await sleep(80);
   for(let i=0;i<3;i++){ tap(answerBtn()); await sleep(900); }
@@ -285,8 +284,6 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   const bankOf=()=>w.MQStore.getProfile(earnerId).rewards;
   // Mixed All draws from every topic; for this test it uses the (solvable) tables bank so answers can be derived, while the
   // topic value stays 'all'. Individual topics below use their real banks.
-  const realBank=w.MQQuestions.buildQuestionBank;
-  w.MQQuestions.buildQuestionBank=(lv,topic,n)=>realBank(lv,topic==='all'?'tables':topic,n);
   change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'all');
   click($('startButton')); await sleep(80);
   tap(wrongBtn()); tap(answerBtn()); await sleep(900); tap(answerBtn()); // wrong then retry, then a right answer
@@ -347,9 +344,6 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   await playOne(()=>{click($('changeSetupButton')); click(d.querySelector('[data-mode=solo]')); change($('profile1'),earnerId); change($('difficulty1'),'grade3'); change($('topic1'),'all');});
   ok(bankFor(earnerId).earned===18&&bankFor(earnerId).pending[3]&&bankFor(earnerId).pending[3].completed===2,'Mixed All progress keeps accumulating for a saved profile across games');
   const snap=JSON.stringify(bankFor(earnerId));
-  await playOne(()=>{click($('changeSetupButton')); change($('topic1'),'tables');});
-  ok(JSON.stringify(bankFor(earnerId))===snap&&!bankFor(earnerId).session,'an individual topic changes nothing in the reward bank (no pending, session or minutes)');
-  ok(!$('finalScores').textContent.includes('Screen time'),'an individual topic shows no screen-time summary');
   click($('changeSetupButton')); change($('difficulty1'),'age5'); click($('startButton')); await sleep(80); tap(btns()[0]); await sleep(50); click($('stopButton'));
   ok(JSON.stringify(bankFor(earnerId))===snap,'age levels change nothing in the reward bank');
   // 1 vs 1: saved profile + guest, Mixed All for both; only the saved profile earns.
@@ -362,16 +356,6 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   ok(bankFor(earnerId).session&&bankFor(earnerId).session.topic==='all','1 vs 1: the saved profile has a Mixed All reward session');
   click($('stopButton'));
   ok(bankFor(earnerId).pending[3].completed===3&&bankFor(earnerId).earned===18&&store().profiles.length===before1,'1 vs 1 with a guest: only the saved profile settles (Mixed All progress 2 -> 3), the guest earns nothing');
-  // 1 vs 1: two saved profiles, independent eligibility (Mixed All vs individual topic).
-  click($('changeSetupButton')); click(d.querySelector('[data-mode=versus]'));
-  change($('profile1'),earnerId); change($('profile2'),sibId);
-  change($('difficulty1'),'grade3'); change($('difficulty2'),'grade3'); change($('topic1'),'all'); change($('topic2'),'tables');
-  const sibBefore=JSON.stringify(bankFor(sibId));
-  click($('startButton')); await sleep(80);
-  tap(answerBtn(0)); tap(answerBtn(1)); await sleep(50);
-  ok(!!bankFor(earnerId).session&&!bankFor(sibId).session,'1 vs 1: Mixed All player has a session, the individual-topic player does not');
-  click($('stopButton'));
-  ok(JSON.stringify(bankFor(sibId))===sibBefore,'1 vs 1: the individual-topic player earns nothing and gains no progress');
   w.MQQuestions.buildQuestionBank=realBank;
 
   // ---- profile icon: chosen from the existing sticker book (category tabs + grid), no separate picker

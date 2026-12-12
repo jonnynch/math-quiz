@@ -46,3 +46,8 @@ Implemented and verified in the current project: optional read-aloud and sound e
 
 ## Balloon Pop progression
 - Endless levels (no cap, 4 pops per level), combo bonus points (score only), changing skies at levels 8/15/25/40 with real gameplay effects, and ten Balloon Pop trophies in the existing trophy system. No special balloons or power-ups. Screen-time charging is unchanged.
+
+## Practice modes and Targeted Revision
+- The quiz set-up offers only **Mixed All Questions** (default) and, when eligible, **Targeted Revision** (Grade 1–6). Individual topic choices were removed from the selector; old saved topics still load and fall back to Mixed All. `topicsFor`/`normaliseTopic` remain as question-generator rules.
+- Targeted Revision appears only for a saved profile whose Learning Insights (`learning.js` `analyse`) list weak/developing topics that the selected grade offers (`revisionTargets`; no separate weak-topic rule). Otherwise it is hidden, and the selection returns to Mixed All. Questions are drawn from those topics by weight (weak > developing; lower accuracy and more recent misses weigh more), with normal grade calibration, de-duplicated and topped up with Mixed All; no usable topic = Mixed All generation. Weights are computed when each game starts.
+- Screen-time reward: `base × accuracy × game-grade × school-grade × practice-mode`, practice mode Mixed All 1.0×, Targeted Revision 1.1× (not parent-adjustable). The option label shows `game-grade × school-grade × practice-mode`. The session stores its mode (`rewards.session.topic` = `'all'` or `'revise'`); pending progress keeps the Targeted share (`tCompleted`, `tCorrect`), so a batch of mixed modes is blended per correct answer and recovered sessions pay correctly.
