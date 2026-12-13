@@ -135,6 +135,37 @@ ok(pics.every(p=>{const e=DD.createEngine(p);for(let k=0;k<p.dots.length-1;k++){
   ok(dr.move(...b).connected&&e.done()===8,'moving onto the next dot does');
 }
 
+// ---------- 4b. decoration stickers (engine): add, move, resize, remove, duplicates, bounds, persistence ----------
+{
+  const P=byId('star'), full=()=>{const e=DD.createEngine(P); play(e,P.dots.length); return e;};
+  const e0=DD.createEngine(P);
+  ok(e0.addSticker('🐶',200,200).reason==='locked'&&e0.stickers().length===0,'stickers can only be added once the outline is complete');
+  const e=full();
+  const a=e.addSticker('🐶',200,200);
+  ok(a.ok&&a.index===0&&e.stickers().length===1&&e.stickers()[0].e==='🐶'&&e.stickers()[0].s===56,'adding a sticker places it at the given spot with the default size');
+  ok(e.addSticker('x',10,10).reason==='sticker'&&e.addSticker('🐶',NaN,10).reason==='sticker'&&e.addSticker('<b>',10,10).reason==='sticker'&&e.stickers().length===1,'unknown stickers and bad positions are refused');
+  ok(e.addSticker('🐶',100,100).ok&&e.addSticker('🍓',300,100).ok&&e.addSticker('🚀',300,300).ok&&e.stickers().map(k=>k.e).join('')==='🐶🐶🍓🚀','several stickers from different categories, including duplicates, can be added');
+  e.moveSticker(0,260,140); ok(e.stickers()[0].x===260&&e.stickers()[0].y===140&&e.stickers()[1].x===100,'moving a sticker moves only that sticker');
+  e.moveSticker(0,-500,9999); ok(e.stickers()[0].x===28&&e.stickers()[0].y===372,'a sticker is kept inside the artwork (centre at least half its size from each edge)');
+  ok(e.resizeSticker(0,100).size===100&&e.stickers()[0].x===50&&e.stickers()[0].y===350,'making a sticker bigger near an edge pushes it back inside');
+  ok(e.resizeSticker(0,1).size===24&&e.resizeSticker(0,9999).size===160&&e.stickers()[0].x===80&&e.stickers()[0].y===320,'sizes stay between 24 and 160');
+  ok(e.moveSticker(9,1,1).reason==='index'&&e.resizeSticker(-1,50).reason==='index'&&e.removeSticker(9)===false,'unknown sticker numbers are refused');
+  const colours=JSON.stringify([e.fills(),e.strokes()]); e.fill('body','#ef4444'); e.addStroke({c:'#3b82f6',w:8,p:[[10,10],[50,50]]});
+  const before=JSON.stringify(e.stickers()); e.clearColours(); e.clearStrokes(); ok(JSON.stringify(e.stickers())===before,'clearing colours or pen leaves the stickers alone');
+  const snap=e.snapshot(), back=DD.createEngine(P,snap);
+  ok(JSON.stringify(back.stickers())===JSON.stringify(e.stickers())&&JSON.stringify(snap.stickers)===JSON.stringify(e.stickers()),'a snapshot keeps every sticker (emoji, position, size, order) and restores it');
+  ok(e.removeSticker(1)&&e.stickers().map(k=>k.e).join('')==='🐶🍓🚀'&&e.stickers().length===3,'removing one sticker leaves the others in order');
+  ok(DD.createEngine(P,{done:3,stickers:[{e:'🐶',x:50,y:50,s:40}]}).stickers().length===0,'stickers of an unfinished picture are not restored');
+  const dirty=DD.createEngine(P,{done:P.dots.length,stickers:[{e:'🐶',x:-5,y:900,s:9999},{e:'nope',x:1,y:1,s:40},{e:'🍓',x:'a',y:1,s:40},null,{e:'🚀',x:200,y:200,s:40}]});
+  ok(dirty.stickers().length===2&&dirty.stickers()[0].s===160&&dirty.stickers()[0].x===80&&dirty.stickers()[0].y===320&&dirty.stickers()[1].e==='🚀','restoring cleans sizes and positions and drops invalid stickers');
+  ok(DD.createEngine(P,{done:P.dots.length,fills:{body:'#ef4444'},strokes:[]}).stickers().length===0,'older saved pictures (no sticker data) restore with no stickers');
+  const m=full(); let n=0; while(m.addSticker('🐱',200,200).ok) n++; ok(n===40&&m.addSticker('🐱',1,1).reason==='full','a picture holds at most 40 stickers');
+  e.reset(); ok(e.stickers().length===0,'reset clears the stickers too');
+  const art=DD.artworkSvg(P,{fills:{},strokes:[],stickers:[{e:'🐶',x:120,y:80,s:60},{e:'🐶',x:300,y:300,s:30}]},2048);
+  ok((art.match(/class="dd-sticker-art"/g)||[]).length===2&&art.includes('x="120" y="80" font-size="60"')&&art.includes('🐶</text>')&&!/dd-sel|dd-sticker-hit/.test(art),'the exported artwork draws every sticker (duplicates included) at its position and size, without editing handles');
+  ok(!/dd-sticker-art/.test(DD.artworkSvg(P,{fills:{},strokes:[]},400)),'artwork without stickers (older pictures) exports as before');
+}
+
 // ---------- 5. the real screen through the Playzone flow ----------
 const host0=d.createElement('div');
 (async()=>{
@@ -323,6 +354,118 @@ const host0=d.createElement('div');
   const cat=pr.playzone.pictures[0]; ok(cat.id==='cat'&&Object.keys(cat.fills).join()==='body'&&cat.strokes.length===1&&cat.strokes[0].w===30&&cat.strokes[0].p[1].join()==='400,0','…colours, widths and points are cleaned');
   for(const id of ['a','b','c','d','e','f','g','h','i']) S.savePicture(pr,{id,fills:{},strokes:[]});
   ok(pr.playzone.pictures.length===8&&pr.playzone.pictures[0].id==='i','at most 8 pictures are kept, newest first');
+
+
+  // ---------- 6. decorating with the profile's own stickers ----------
+  {
+    const S2=w.MQStore, Menus=w.MQMenus, cats=S2.STICKER_CATEGORIES, pr2=S2.getProfiles()[0];
+    pr2.stickers=['🐶','🐱','🍓','🚀']; pr2.icon=''; const iconBefore=Store_icon();
+    function Store_icon(){ return S2.profileIcon(pr2); }
+    const selectable=(root_)=>[...root_.querySelectorAll('.dd-picker button.sticker.selectable')].map(b=>b.dataset.sticker);
+    const pick=(e)=>[...host.querySelectorAll('.dd-picker button[data-sticker]')].find(b=>b.dataset.sticker===e);
+    const tabBtn=(id)=>host.querySelector(`.dd-picker .sticker-tab[data-category="${id}"]`);
+    click(host.querySelector('.dd-tab[data-cat="shapes"]')); click(host.querySelector('.dd-card[data-pic="circle"]'));
+    ok(inst._mode()==='dots'&&!!$('ddDecorate'),'a Decorate action exists in the colouring tools');
+    draw(byId('circle')); advance(2300);
+    click(sw('Red')); ptr(reg('body'),'pointerdown'); click($('ddPen')); stroke([[50,50],[150,150]]); click($('ddPour'));
+    const colourSnap=JSON.stringify([inst._engine().fills(),inst._engine().strokes()]);
+    click($('ddDecorate'));
+    ok(inst._mode()==='decorate'&&host.querySelector('.dd-play').dataset.mode==='decorate'&&svg().classList.contains('dd-decorating'),'Decorate opens its own mode');
+    ok(!!$('ddDecorDone')&&!!$('ddSmaller')&&!!$('ddBigger')&&!!$('ddRemoveSticker')&&!!$('ddDecorSave'),'decorate mode offers Done, Smaller, Bigger, Remove and Save');
+    // the exact profile sticker book: same tabs per category, only the active profile's collected stickers
+    ok(host.querySelectorAll('.dd-picker .sticker-tab').length===cats.length&&host.querySelectorAll('.dd-picker .sticker-tabs[role="tablist"]').length===1&&!!host.querySelector('.dd-picker .sticker-book[role="tabpanel"]'),'the picker is the profile sticker book: one tab per sticker category, not one long list');
+    ok(cats.every(c=>!!tabBtn(c.id)&&tabBtn(c.id).textContent.includes(c.name)),'every category tab keeps its name');
+    ok(selectable(host).sort().join()===['🐱','🐶'].sort().join()&&!host.querySelector('.dd-picker .sticker.locked')&&!host.querySelector('.dd-picker .icon-mode-toggle'),'the first category with stickers opens showing only collected stickers (no locked ones, no avatar controls)');
+    click(tabBtn('food')); ok(tabBtn('food').getAttribute('aria-selected')==='true'&&selectable(host).join()==='🍓','choosing a category lists only that category\'s collected stickers');
+    click(tabBtn('space')); ok(selectable(host).join()==='🚀','category navigation works for another category');
+    click(tabBtn('fantasy')); ok(selectable(host).length===0&&/No stickers collected/.test(host.querySelector('.dd-picker').textContent),'a category with nothing collected says so');
+    // adding
+    click(tabBtn('animals')); click(pick('🐶'));
+    ok(inst._engine().stickers().length===1&&inst._engine().stickers()[0].e==='🐶'&&inst._sel()===0&&host.querySelectorAll('.dd-sticker').length===1,'tapping a sticker adds it to the artwork and selects it');
+    click(tabBtn('food')); click(pick('🍓')); click(tabBtn('animals')); click(pick('🐶'));
+    ok(inst._engine().stickers().map(k=>k.e).join('')==='🐶🍓🐶'&&host.querySelectorAll('.dd-sticker').length===3,'stickers from different categories and duplicates can all be added');
+    ok(Store_icon()===iconBefore&&pr2.icon==='','picking stickers never changes the profile avatar');
+    const xy=(i)=>{const k=inst._engine().stickers()[i]; return [k.x,k.y];};
+    // dragging
+    const node=(i)=>host.querySelector(`.dd-sticker[data-i="${i}"]`);
+    const [x0,y0]=xy(0); ptr(node(0),'pointerdown',x0+5,y0+5); ok(inst._sel()===0&&node(0).classList.contains('sel'),'touching a sticker selects it');
+    ptr(svg(),'pointermove',x0+65,y0-35); ptr(svg(),'pointerup');
+    ok(xy(0).join()===[x0+60,y0-40].join(),'dragging moves the sticker by the finger movement');
+    ok(xy(1).join()!==xy(0).join()&&inst._engine().stickers().length===3,'other stickers do not move');
+    ptr(node(0),'pointerdown',...xy(0)); ptr(svg(),'pointermove',9999,-9999); ptr(svg(),'pointerup');
+    const k0=inst._engine().stickers()[0]; ok(k0.x+k0.s/2<=400&&k0.y-k0.s/2>=0&&k0.x<=372&&k0.y===28,'a sticker dragged off the board stays inside the artwork');
+    ptr(svg(),'pointermove',200,200); ok(xy(0).join()===[k0.x,k0.y].join(),'moving the finger after letting go does nothing');
+    // resize
+    const s0=inst._engine().stickers()[0].s; click($('ddBigger')); const s1=inst._engine().stickers()[0].s; click($('ddSmaller')); click($('ddSmaller')); const s2=inst._engine().stickers()[0].s;
+    ok(s1>s0&&s2<s0&&s2>=24,'Bigger and Smaller resize the selected sticker');
+    for(let i=0;i<12;i++) click($('ddBigger')); const kb=inst._engine().stickers()[0]; ok(kb.s===160&&kb.x-80>=0&&kb.x+80<=400&&kb.y-80>=0,'a big sticker still stays inside the artwork');
+    for(let i=0;i<14;i++) click($('ddSmaller')); ok(inst._engine().stickers()[0].s===24,'and it can be made small again');
+    ok(inst._engine().stickers()[1].s===56,'resizing affects only the selected sticker');
+    // not interfering with colouring / pen / dots
+    ptr(svg(),'pointerdown',5,5); ok(inst._sel()===-1&&$('ddBigger').disabled&&$('ddRemoveSticker').disabled,'touching empty board deselects (and disables Bigger, Smaller, Remove)');
+    ptr(reg('body'),'pointerdown'); ok(JSON.stringify([inst._engine().fills(),inst._engine().strokes()])===colourSnap,'touching the picture while decorating does not colour or draw');
+    ok(count()==='20 / 20'||inst._engine().isComplete(),'the dot outline stays complete');
+    // remove
+    ptr(node(1),'pointerdown',...xy(1)); ptr(svg(),'pointerup'); click($('ddRemoveSticker'));
+    ok(inst._engine().stickers().map(k=>k.e).join('')==='🐶🐶'&&inst._sel()===-1&&host.querySelectorAll('.dd-sticker').length===2,'Remove deletes only the selected sticker');
+    // keyboard
+    const before=xy(0); node(0).dispatchEvent(Object.assign(new w.Event('keydown',{bubbles:true,cancelable:true}),{key:'ArrowRight'}));
+    ok(xy(0)[0]===before[0]+10,'a sticker can be nudged from the keyboard');
+    // switching modes keeps everything
+    click($('ddDecorDone')); ok(inst._mode()==='colour'&&inst._engine().stickers().length===2&&host.querySelectorAll('.dd-sticker').length===2&&!host.querySelector('.dd-sticker-hit')&&!host.querySelector('.dd-sel'),'Done returns to colouring; the stickers stay on the artwork but are no longer editable');
+    ok(host.querySelector('.dd-play').dataset.mode==='colour'&&!!$('ddClearColours'),'the colouring tools are back');
+    click(sw('Blue')); ptr(reg('body'),'pointerdown'); ok(fillOf('body')==='#3b82f6'&&inst._engine().stickers().length===2,'colouring still works with stickers on the picture');
+    click($('ddPen')); stroke([[60,300],[120,320]]); ok(inst._engine().strokes().length===2&&inst._engine().stickers().length===2,'the pen still works with stickers on the picture'); click($('ddPour'));
+    click($('ddDots')); click($('ddColour')); ok(inst._engine().stickers().length===2,'switching to dots and back keeps the stickers');
+    click($('ddDecorate')); ok(inst._engine().stickers().length===2&&host.querySelectorAll('.dd-sticker-hit').length===2,'switching between colouring and decorating loses no progress');
+    // save, export, share
+    click($('ddDecorSave')); await nap(); await nap();
+    const X2=exported.svgText, shot=inst._engine().stickers();
+    ok((X2.match(/class="dd-sticker-art"/g)||[]).length===2&&shot.every(k=>X2.includes(`x="${k.x}" y="${k.y}" font-size="${k.s}"`))&&X2.includes('fill="#3b82f6"')&&!/dd-sel|dd-sticker-hit/.test(X2),'the exported image contains the stickers (position and size) together with colours and pen strokes');
+    const entry=profile.playzone.pictures.find(x=>x.id==='circle');
+    ok(!!entry&&JSON.stringify(entry.stickers)===JSON.stringify(shot),'Save keeps sticker positions and sizes on the profile');
+    ok(JSON.stringify(JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')).profiles[0].playzone.pictures.find(x=>x.id==='circle').stickers)===JSON.stringify(shot),'and in the browser storage (they survive a restart)');
+    shared=null; const sb=[...host.querySelectorAll('.pz-save button')].find(b=>b.textContent.includes('Share')); click(sb);
+    ok(!!shared&&shared.files[0].name==='dot-to-dot-circle.png'&&/dd-sticker-art/.test(exported.svgText),'sharing sends the decorated picture');
+    click([...host.querySelectorAll('.pz-save button')].find(b=>b.textContent==='Close'));
+    // reopen: restored, thumbnail shows them, still individually editable
+    click($('ddBack')); click(host.querySelector('.dd-tab[data-cat="saved"]'));
+    ok(host.querySelectorAll('.dd-card[data-saved="circle"] .dd-sticker-art').length===2,'My pictures shows the stickers in the thumbnail');
+    click(host.querySelector('.dd-card[data-saved="circle"]'));
+    ok(inst._mode()==='colour'&&JSON.stringify(inst._engine().stickers())===JSON.stringify(shot)&&host.querySelectorAll('.dd-sticker').length===2,'reopening a saved picture restores its stickers');
+    click($('ddDecorate')); ptr(node(1),'pointerdown',...xy(1)); ptr(svg(),'pointermove',xy(1)[0]-40,xy(1)[1]+30); ptr(svg(),'pointerup'); click($('ddRemoveSticker'));
+    ok(inst._engine().stickers().length===1&&JSON.stringify(profile.playzone.pictures.find(x=>x.id==='circle').stickers)===JSON.stringify(shot),'restored stickers can still be moved and removed one by one (not flattened); the saved copy only changes on Save');
+    click($('ddBack'));
+    // ownership at the store
+    const stN=()=>S2.savePicture(pr2,{id:'cat',fills:{},strokes:[],stickers:[{e:'🐶',x:50,y:50,s:40},{e:'🦄',x:90,y:90,s:40},{e:'zzz',x:1,y:1,s:40},{e:'🐱',x:-5,y:900,s:9999}]});
+    ok(stN()===true&&pr2.playzone.pictures[0].stickers.map(k=>k.e).join('')==='🐶🐱','the store keeps only stickers the profile owns (and known stickers)');
+    const kc=pr2.playzone.pictures[0].stickers[1]; ok(kc.s===160&&kc.x===80&&kc.y===320,'…and cleans their size and position');
+    ok(S2.savePicture(pr2,{id:'dog',fills:{},strokes:[]})&&Array.isArray(pr2.playzone.pictures[0].stickers)&&pr2.playzone.pictures[0].stickers.length===0,'a picture saved without sticker data (older format) is accepted');
+    const many=Array.from({length:60},()=>({e:'🐶',x:100,y:100,s:30})); S2.savePicture(pr2,{id:'bird',fills:{},strokes:[],stickers:many}); ok(pr2.playzone.pictures[0].stickers.length===40,'the store keeps at most 40 stickers per picture');
+    // backward compatibility: a picture saved before stickers existed
+    const G2=w.MQPlayzone.game('dotdot'), hOld=d.createElement('div'); d.body.append(hOld);
+    const ctxFor=(prof,pics)=>({profiles:()=>[],defaults:[null,null],begin:()=>'',pictures:()=>pics||[],savePicture:()=>true,stickerPicker:(f)=>Menus.stickerPicker(prof,f),ownedStickers:()=>prof.stickers.slice()});
+    const old=G2.mount(hOld,{ctx:ctxFor(pr2,[{id:'heart',fills:{body:'#ef4444'},strokes:[{c:'#3b82f6',w:8,p:[[10,10],[40,40]]}]}])});
+    click(hOld.querySelector('.dd-tab[data-cat="saved"]')); click(hOld.querySelector('.dd-card[data-saved="heart"]'));
+    ok(old._mode()==='colour'&&old._engine().stickers().length===0&&old._engine().fills().body==='#ef4444'&&old._engine().strokes().length===1,'an older saved drawing (no stickers) opens with its colours and pen strokes intact');
+    click(hOld.querySelector('#ddDecorate')); click(hOld.querySelector('.dd-picker button[data-sticker]')); ok(old._engine().stickers().length===1,'and it can be decorated');
+    old.destroy();
+    // profile switching: each profile sees only its own stickers
+    S2.addProfile('Pal','🐸'); const pal=S2.getProfiles().find(p=>p.name==='Pal'); pal.stickers=['🦄','🌈']; S2.save();
+    const mk=(prof)=>{ const hh=d.createElement('div'); d.body.append(hh); const g=G2.mount(hh,{ctx:ctxFor(prof,[{id:'heart',fills:{},strokes:[]}])}); click(hh.querySelector('.dd-tab[data-cat="saved"]')); click(hh.querySelector('.dd-card[data-saved="heart"]')); click(hh.querySelector('#ddDecorate')); return {g,hh}; };
+    const all=(hh)=>{ const got=[]; hh.querySelectorAll('.dd-picker .sticker-tab').forEach(t=>{ click(t); hh.querySelectorAll('.dd-picker button[data-sticker]').forEach(b=>got.push(b.dataset.sticker)); }); return got.sort().join(''); };
+    const A=mk(pr2), B=mk(pal);
+    ok(all(A.hh)===['🐶','🐱','🍓','🚀'].sort().join('')&&!all(A.hh).includes('🦄'),'the first profile can pick only its own stickers across all categories');
+    ok(all(B.hh)===['🦄','🌈'].sort().join(''),'another profile sees only its own stickers');
+    click([...B.hh.querySelectorAll('.dd-picker .sticker-tab')].find(t=>!t.textContent.includes('0 /'))); click(B.hh.querySelector('.dd-picker button[data-sticker]')); ok(B.g._engine().stickers().length===1&&A.g._engine().stickers().length===0,'stickers are added to the picture of the profile that picked them');
+    pal.stickers.push('🍓'); S2.save(); const B2=mk(pal); ok(all(B2.hh).includes('🍓'),'newly collected stickers appear in the picker');
+    [A,B,B2].forEach(x=>x.g.destroy());
+    // the avatar sticker book on the Profiles page is unchanged: still has the Choose profile icon toggle
+    const bookNode=Menus.stickerPicker(pr2,()=>{}); ok(bookNode.classList.contains('sticker-section')&&bookNode.querySelectorAll('.sticker-tab').length===cats.length,'the shared picker is the same sticker-section component');
+    const sheet=fs.readFileSync(dir+'style.css','utf8'); const rl=(sel)=>(sheet.match(new RegExp(sel.replace(/[.#]/g,'\\$&')+'\\s*\\{[^}]*\\}'))||[''])[0];
+    ok(/pointer-events:\s*none/.test(rl('.dd-stickers'))&&/pointer-events:\s*auto/.test(rl('.dd-decorating .dd-stickers'))&&/touch-action:\s*none/.test(rl('.dd-decorating .dd-sticker')),'stickers only take touches while decorating, and decorating disables panning (iPad)');
+    ok(/min-height:\s*(4[4-9]|[5-9]\d)px/.test(rl('.dd-picker button.sticker.selectable')),'picker stickers are at least 44 px high');
+  }
 
 
   // leaving the game: the shell charges the actual usage once

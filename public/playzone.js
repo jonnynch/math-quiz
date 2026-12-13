@@ -237,7 +237,10 @@
       saveDesign: (design) => (running ? Store.saveDesign(running.profile, design) : false),
       design: () => (running && running.profile.playzone.design) || null,
       pictures: () => (running && running.profile.playzone.pictures) || [],
-      savePicture: (entry) => (running ? Store.savePicture(running.profile, entry) : false)
+      savePicture: (entry) => (running ? Store.savePicture(running.profile, entry) : false),
+      // Decorating Dot to Dot pictures: the active profile's own sticker book (the Profiles picker) and its collected stickers.
+      stickerPicker: (onPick) => (running ? Menus.stickerPicker(running.profile, onPick) : null),
+      ownedStickers: () => (running && running.profile.stickers ? running.profile.stickers.slice() : [])
     };
   }
 

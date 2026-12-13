@@ -251,7 +251,7 @@
     return { kind: raw.kind, shape: DESIGN_SHAPES.includes(raw.shape) ? raw.shape : 'round', outer, inner, items };
   }
   // Finished Dot to Dot pictures (newest first, one per picture): colours of regions and free-pen strokes.
-  const MAX_PICTURES = 8, MAX_STROKES = 150, MAX_STROKE_POINTS = 6000;
+  const MAX_PICTURES = 8, MAX_STROKES = 150, MAX_STROKE_POINTS = 6000, MAX_PICTURE_STICKERS = 40;
   function cleanPictures(raw) {
     const colour = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
     const out = [];
@@ -267,7 +267,13 @@
         points += st.p.length;
         strokes.push({ c: st.c, w: Math.max(1, Math.min(30, Math.round(st.w * 10) / 10)), p: st.p.map(q => [Math.round(Math.max(0, Math.min(400, q[0])) * 10) / 10, Math.round(Math.max(0, Math.min(400, q[1])) * 10) / 10]) });
       });
-      out.push({ id: e.id, fills, strokes });
+      // Decoration stickers { e: emoji from STICKERS, x, y: centre, s: size } in stacking order. Older pictures have none.
+      const stickers = (Array.isArray(e.stickers) ? e.stickers : []).filter(k => k && STICKERS.includes(k.e) && Number.isFinite(k.x) && Number.isFinite(k.y) && Number.isFinite(k.s)).slice(0, MAX_PICTURE_STICKERS).map(k => {
+        const size = Math.round(Math.max(24, Math.min(160, k.s)));
+        const lim = (n) => Math.round(Math.max(size / 2, Math.min(400 - size / 2, n)) * 10) / 10;
+        return { e: k.e, x: lim(k.x), y: lim(k.y), s: size };
+      });
+      out.push({ id: e.id, fills, strokes, stickers });
     });
     return out;
   }
@@ -732,6 +738,7 @@
       if (!profile || !profile.playzone || !entry) return false;
       const list = cleanPictures([entry]);
       if (!list.length) return false;
+      list[0].stickers = list[0].stickers.filter(k => (profile.stickers || []).includes(k.e));   // only stickers this profile owns
       profile.playzone.pictures = cleanPictures([list[0]].concat((profile.playzone.pictures || []).filter(x => x.id !== list[0].id)));
       return save();
     },
