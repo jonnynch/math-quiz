@@ -28,6 +28,15 @@
   }
 
   const MAX_STROKES = 150, MAX_POINTS = 6000;
+  // Decoration stickers: { e: emoji, x, y: centre in board units, s: size } in stacking order, always kept fully inside the board.
+  const MAX_STICKERS = 40, MIN_SIZE = 24, MAX_SIZE = 160, START_SIZE = 56;
+  const STICKER_LIST = (root.MQStore && root.MQStore.STICKERS) || [];
+  const clampSize = (n) => Math.round(Math.max(MIN_SIZE, Math.min(MAX_SIZE, n)));
+  const cleanSticker = (k) => {
+    if (!k || !STICKER_LIST.includes(k.e) || !Number.isFinite(k.x) || !Number.isFinite(k.y) || !Number.isFinite(k.s)) return null;
+    const s = clampSize(k.s), lim = (n) => Math.round(Math.max(s / 2, Math.min(400 - s / 2, n)) * 10) / 10;
+    return { e: k.e, x: lim(k.x), y: lim(k.y), s };
+  };
   const pointCount = (list) => list.reduce((n, st) => n + st.p.length, 0);
   const r1 = (n) => Math.round(Math.max(0, Math.min(400, n)) * 10) / 10;
   function cleanStroke(st) {
@@ -57,11 +66,13 @@
     let done = 0;
     let fills = {};
     let strokes = [];
+    let stickers = [];
     if (saved) {
       if (Number.isInteger(saved.done)) done = Math.max(0, Math.min(total, saved.done));
       if (done === total && saved.fills) {
         Object.keys(saved.fills).forEach(id => { if (regionIds.includes(id) && COLOUR.test(saved.fills[id])) fills[id] = saved.fills[id]; });
       }
+      if (done === total && Array.isArray(saved.stickers)) saved.stickers.forEach(k => { const c = cleanSticker(k); if (c && stickers.length < MAX_STICKERS) stickers.push(c); });
       if (done === total && Array.isArray(saved.strokes)) saved.strokes.forEach(st => { const c = cleanStroke(st); if (c && strokes.length < MAX_STROKES && pointCount(strokes) + c.p.length <= MAX_POINTS) strokes.push(c); });
     }
     const api = {
@@ -86,7 +97,7 @@
         return { ok: true, done, complete: done >= total };
       },
       undo() { if (done <= 0) return false; done -= 1; return true; },       // colours are kept while the picture is incomplete
-      reset() { done = 0; fills = {}; strokes = []; },
+      reset() { done = 0; fills = {}; strokes = []; stickers = []; },
       nearestDot(x, y, radius) {
         let best = -1, bestD = radius;
         dots.forEach((d, i) => { const k = Math.hypot(d[0] - x, d[1] - y); if (k <= bestD) { bestD = k; best = i; } });
@@ -127,7 +138,33 @@
         return false;
       },
       clearStrokes() { strokes = []; },
-      snapshot: () => ({ done, fills: { ...fills }, strokes: api.strokes() })
+      // ----- decoration stickers: separate from colours and pen, individually editable; each call returns { ok, index } -----
+      stickers: () => stickers.map(k => ({ ...k })),
+      addSticker(e, x, y, size) {
+        if (done < total) return { ok: false, reason: 'locked' };
+        const c = cleanSticker({ e, x, y, s: size == null ? START_SIZE : size });
+        if (!c) return { ok: false, reason: 'sticker' };
+        if (stickers.length >= MAX_STICKERS) return { ok: false, reason: 'full' };
+        stickers.push(c);
+        return { ok: true, index: stickers.length - 1 };
+      },
+      moveSticker(i, x, y) {
+        if (!stickers[i]) return { ok: false, reason: 'index' };
+        const c = cleanSticker({ e: stickers[i].e, x, y, s: stickers[i].s });
+        if (!c) return { ok: false, reason: 'sticker' };
+        stickers[i] = c;
+        return { ok: true, index: i };
+      },
+      resizeSticker(i, size) {
+        if (!stickers[i]) return { ok: false, reason: 'index' };
+        const c = cleanSticker({ e: stickers[i].e, x: stickers[i].x, y: stickers[i].y, s: size });
+        if (!c) return { ok: false, reason: 'sticker' };
+        stickers[i] = c;
+        return { ok: true, index: i, size: c.s };
+      },
+      removeSticker(i) { if (!stickers[i]) return false; stickers.splice(i, 1); return true; },
+      clearStickers() { stickers = []; },
+      snapshot: () => ({ done, fills: { ...fills }, strokes: api.strokes(), stickers: api.stickers() })
     };
     return api;
   }
@@ -181,13 +218,15 @@
   const outlinePath = (pic) => `M${pic.dots.map(d => `${d[0]} ${d[1]}`).join('L')}Z`;
   const strokeMarkup = (strokes) => (strokes || []).map(st =>
     `<path class="dd-stroke" d="M${st.p.map(q => `${q[0]} ${q[1]}`).join('L')}${st.p.length === 1 ? 'l0 0' : ''}" fill="none" stroke="${st.c}" stroke-width="${st.w}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
-  // The finished picture only (outline, colours, pen strokes): no dots, no buttons. Used for the saved image.
+  const stickerMarkup = (list) => (list || []).map(k =>
+    `<text class="dd-sticker-art" x="${k.x}" y="${k.y}" font-size="${k.s}" text-anchor="middle" dominant-baseline="central" stroke="#fff" stroke-width="${Math.max(3, Math.round(k.s / 9))}" stroke-linejoin="round" paint-order="stroke">${k.e}</text>`).join('');
+  // The finished picture only (outline, colours, pen strokes, stickers): no dots, no buttons. Used for the saved image.
   const artworkSvg = (pic, snap, size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 400 400">`
-    + `<rect width="400" height="400" fill="#fffaf0"/>${regionMarkup(pic, id => (snap.fills && snap.fills[id]) || BLANK)}${strokeMarkup(snap.strokes)}</svg>`;
+    + `<rect width="400" height="400" fill="#fffaf0"/>${regionMarkup(pic, id => (snap.fills && snap.fills[id]) || BLANK)}${strokeMarkup(snap.strokes)}${stickerMarkup(snap.stickers)}</svg>`;
   const thumbSvg = (pic, saved) => {
     const complete = saved && saved.done >= pic.dots.length;
     const body = complete
-      ? regionMarkup(pic, id => (saved.fills && saved.fills[id]) || BLANK, 6) + strokeMarkup(saved.strokes)
+      ? regionMarkup(pic, id => (saved.fills && saved.fills[id]) || BLANK, 6) + strokeMarkup(saved.strokes) + stickerMarkup(saved.stickers)
       : `<path d="${outlinePath(pic)}" fill="#f1f5f9" stroke="#94a3b8" stroke-width="7" stroke-dasharray="4 14" stroke-linecap="round" stroke-linejoin="round"/>`;
     return `<svg viewBox="0 0 400 400" aria-hidden="true">${body}</svg>`;
   };
@@ -200,7 +239,9 @@
     let cat = Data.CATEGORIES[0].id;
     let view = 'pick';                      // 'pick' | 'play'
     let pic = null, eng = null, drag = null;
-    let mode = 'dots';                      // 'dots' | 'colour'
+    let mode = 'dots';                      // 'dots' | 'colour' | 'decorate' (stickers; colours and pen are untouched)
+    let sel = -1;                           // selected sticker index (decorate mode), -1 = none
+    let stick = null;                       // sticker drag { i, dx, dy }
     let colour = PALETTE[0][1];
     let tool = 'paint';                     // 'paint' | 'erase' (erases a fill in Pour, a stroke in Pen)
     let sub = 'pour';                       // colouring style: 'pour' (fill regions) | 'pen' (free drawing)
@@ -221,6 +262,10 @@
       root.removeEventListener('pointermove', penMove);
       root.removeEventListener('pointerup', penUp);
       root.removeEventListener('pointercancel', penUp);
+      root.removeEventListener('pointermove', stickMove);
+      root.removeEventListener('pointerup', stickUp);
+      root.removeEventListener('pointercancel', stickUp);
+      stick = null;
     };
     const save = () => { if (pic && eng) progress[pic.id] = eng.snapshot(); };
 
@@ -254,9 +299,9 @@
           card.type = 'button';
           card.dataset.saved = entry.id;
           const thumb = el('span', 'dd-thumb');
-          thumb.innerHTML = thumbSvg(p, { done: p.dots.length, fills: entry.fills, strokes: entry.strokes });
+          thumb.innerHTML = thumbSvg(p, { done: p.dots.length, fills: entry.fills, strokes: entry.strokes, stickers: entry.stickers });
           card.append(thumb, el('strong', 'dd-name', p.name));
-          card.addEventListener('click', () => { progress[p.id] = { done: p.dots.length, fills: entry.fills, strokes: entry.strokes }; startPicture(p.id); });
+          card.addEventListener('click', () => { progress[p.id] = { done: p.dots.length, fills: entry.fills, strokes: entry.strokes, stickers: entry.stickers }; startPicture(p.id); });
           grid.append(card);
         });
         if (!mine.length) grid.append(el('p', 'setting-help dd-empty', 'Colour a picture and tap 💾 Save to keep it here.'));
@@ -292,6 +337,7 @@
       drag = createDrag(eng);
       fresh = -1;
       mode = eng.isComplete() ? 'colour' : 'dots';
+      sel = -1;
       view = 'play';
       buildPlay();
       render();
@@ -317,14 +363,15 @@
       svg.setAttribute('class', 'dd-svg');
       svg.setAttribute('role', 'img');
       svg.setAttribute('aria-label', `Dot to dot: ${pic.name}`);
-      svg.innerHTML = `<g class="dd-regions">${regionMarkup(pic, () => BLANK)}</g><g class="dd-lines"></g><g class="dd-strokes"></g>`
+      svg.innerHTML = `<g class="dd-regions">${regionMarkup(pic, () => BLANK)}</g><g class="dd-lines"></g><g class="dd-strokes"></g><g class="dd-stickers"></g>`
         + '<line class="dd-rubber hidden" x1="0" y1="0" x2="0" y2="0"/><g class="dd-dots"></g><g class="dd-confetti"></g>';
-      parts = { regions: svg.querySelector('.dd-regions'), lines: svg.querySelector('.dd-lines'), strokes: svg.querySelector('.dd-strokes'), rubber: svg.querySelector('.dd-rubber'), dots: svg.querySelector('.dd-dots'), confetti: svg.querySelector('.dd-confetti') };
+      parts = { regions: svg.querySelector('.dd-regions'), lines: svg.querySelector('.dd-lines'), strokes: svg.querySelector('.dd-strokes'), stickers: svg.querySelector('.dd-stickers'), rubber: svg.querySelector('.dd-rubber'), dots: svg.querySelector('.dd-dots'), confetti: svg.querySelector('.dd-confetti') };
       parts.dots.innerHTML = pic.dots.map((d, i) =>
         `<g class="dd-dot" data-i="${i}" transform="translate(${d[0]} ${d[1]})"><circle class="dd-halo" r="22"/><circle class="dd-disc" r="12"/><text class="dd-num" y="5" text-anchor="middle">${i + 1}</text></g>`).join('');
       svg.addEventListener('pointerdown', onDown);
       svg.addEventListener('keydown', onSvgKey);
       parts.regions.addEventListener('keydown', onRegionKey);
+      parts.stickers.addEventListener('keydown', onStickerKey);
       const cheer = el('div', 'dd-cheer hidden', '⭐ Well done! ⭐');
       cheer.setAttribute('role', 'status');
       board.append(svg, cheer);
@@ -371,9 +418,19 @@
         btn('ddClearPen', '⟲ Clear pen', 'secondary-button dd-pen-only', clearPen),
         btn('ddClearColours', '⟲ Clear colours', 'secondary-button dd-pour-only', clearColours));
       const row2 = el('div', 'dd-tools-row');
-      row2.append(btn('ddSave', '💾 Save', 'primary-button compact', saveImage), btn('ddDots', '✏️ Dots', 'secondary-button', () => setMode('dots')));
+      row2.append(btn('ddSave', '💾 Save', 'primary-button compact', saveImage), btn('ddDecorate', '✨ Decorate', 'secondary-button', () => setMode('decorate')), btn('ddDots', '✏️ Dots', 'secondary-button', () => setMode('dots')));
       colourTools.append(styles, palette, sizes, row, row2);
-      panel.append(top, prog, dotTools, colourTools);
+      const decor = el('div', 'dd-tools dd-decor-tools');
+      const pickHost = el('div', 'dd-picker');
+      const picker = ctx && ctx.stickerPicker ? ctx.stickerPicker(addSticker) : null;
+      if (picker) pickHost.append(picker); else pickHost.append(el('p', 'setting-help', 'Choose a profile to decorate with its stickers.'));
+      const edit = el('div', 'dd-tools-row dd-sticker-edit');
+      edit.append(btn('ddSmaller', '➖ Smaller', 'secondary-button', () => resizeSel(1 / 1.25)), btn('ddBigger', '➕ Bigger', 'secondary-button', () => resizeSel(1.25)),
+        btn('ddRemoveSticker', '🗑 Remove', 'secondary-button', removeSel));
+      const edit2 = el('div', 'dd-tools-row');
+      edit2.append(btn('ddDecorDone', '✅ Done', 'primary-button compact', () => setMode('colour')), btn('ddDecorSave', '💾 Save', 'secondary-button', saveImage));
+      decor.append(el('p', 'setting-help dd-decor-help', 'Tap a sticker to add it. Drag it to move it.'), pickHost, edit, edit2);
+      panel.append(top, prog, dotTools, colourTools, decor);
       wrap.append(board, panel);
       host.append(wrap);
     }
@@ -383,8 +440,12 @@
       if (view !== 'play' || !svg) return;
       const complete = eng.isComplete();
       const colouring = mode === 'colour' && complete;
+      const decorating = mode === 'decorate' && complete;
+      if (!decorating) sel = -1;
       const wrap = host.querySelector('.dd-play');
-      wrap.dataset.mode = colouring ? 'colour' : 'dots';
+      wrap.dataset.mode = colouring ? 'colour' : decorating ? 'decorate' : 'dots';
+      svg.classList.toggle('dd-decorating', decorating);
+      renderStickers(decorating);
       wrap.dataset.sub = sub;
       svg.classList.toggle('dd-pen', colouring && sub === 'pen');
       parts.strokes.innerHTML = strokeMarkup(eng.strokes());
@@ -423,6 +484,50 @@
       renderTools();
     }
 
+    // Stickers sit above the colouring and pen. Only editable (hit areas, selection, keyboard) while decorating.
+    function renderStickers(editable) {
+      parts.stickers.innerHTML = eng.stickers().map((k, i) => {
+        const h = k.s / 2 + 4;
+        const ring = editable && i === sel ? `<rect class="dd-sel" x="${-h}" y="${-h}" width="${h * 2}" height="${h * 2}" rx="12"/>` : '';
+        const hit = editable ? `<circle class="dd-sticker-hit" r="${Math.max(24, k.s / 2)}"/>` : '';
+        const a11y = editable ? ` tabindex="0" role="button" aria-label="Sticker ${i + 1} of ${eng.stickers().length}. Arrow keys move, plus and minus resize, Delete removes"` : '';
+        return `<g class="dd-sticker${editable && i === sel ? ' sel' : ''}" data-i="${i}" transform="translate(${k.x} ${k.y})"${a11y}>${ring}${hit}${stickerMarkup([{ e: k.e, x: 0, y: 0, s: k.s }])}</g>`;
+      }).join('');
+      const has = sel >= 0;
+      ['ddSmaller', 'ddBigger', 'ddRemoveSticker'].forEach(id => { const b = host.querySelector(`#${id}`); if (b) b.disabled = !has; });
+      const help = host.querySelector('.dd-decor-help');
+      if (help) help.textContent = has ? 'Drag to move. Use Smaller, Bigger or Remove.' : 'Tap a sticker to add it. Drag it to move it.';
+    }
+
+    function addSticker(emoji) {
+      if (view !== 'play' || !eng.isComplete() || mode !== 'decorate') return false;
+      const n = eng.stickers().length;
+      const r = eng.addSticker(emoji, 200 + ((n % 5) - 2) * 24, 200 + ((Math.floor(n / 5) % 5) - 2) * 24);
+      if (!r.ok) { flash(r.reason === 'full' ? 'The picture is full of stickers' : 'That sticker cannot be used'); return false; }
+      sel = r.index;
+      save();
+      render();
+      return true;
+    }
+    function resizeSel(factor) {
+      const k = eng.stickers()[sel];
+      if (view !== 'play' || !k || !eng.resizeSticker(sel, k.s * factor).ok) return;
+      save();
+      render();
+    }
+    function removeSel() {
+      if (view !== 'play' || sel < 0 || !eng.removeSticker(sel)) return;
+      sel = -1;
+      save();
+      render();
+    }
+    function flash(text) {
+      const cheer = host.querySelector('.dd-cheer');
+      cheer.textContent = text;
+      cheer.classList.remove('hidden');
+      setTimeout(() => { cheer.classList.add('hidden'); cheer.textContent = '⭐ Well done! ⭐'; }, 2500);
+    }
+
     function renderTools() {
       if (view !== 'play' || !svg) return;
       host.querySelectorAll('.dd-swatch').forEach(b => {
@@ -446,7 +551,8 @@
       celebrateTimer = null;
       host.querySelector('.dd-cheer').classList.add('hidden');
       parts.confetti.innerHTML = '';
-      mode = next === 'colour' && eng.isComplete() ? 'colour' : 'dots';
+      mode = eng.isComplete() && (next === 'colour' || next === 'decorate') ? next : 'dots';
+      sel = -1;
       render();
     }
 
@@ -520,6 +626,7 @@
     function onDown(event) {
       if (view !== 'play') return;
       if (event.button != null && event.button > 0) return;
+      if (mode === 'decorate' && eng.isComplete()) { stickDown(event); return; }
       if (mode === 'colour' && eng.isComplete() && sub === 'pen') { penDown(event); return; }
       if (mode === 'colour' && eng.isComplete()) {
         const target = event.target && event.target.closest ? event.target.closest('[data-region]') : null;
@@ -579,6 +686,51 @@
       stopDragListeners();
     }
 
+    // ----- stickers: touching one selects it and dragging moves it (kept inside the board); touching elsewhere deselects -----
+    function stickDown(event) {
+      if (event.cancelable) event.preventDefault();
+      const node = event.target && event.target.closest ? event.target.closest('.dd-sticker') : null;
+      const i = node ? +node.dataset.i : -1;
+      const k = eng.stickers()[i];
+      if (!k) { if (sel >= 0) { sel = -1; render(); } return; }
+      const p = toUnits(event);
+      stick = { i, dx: k.x - p.x, dy: k.y - p.y };
+      if (sel !== i) { sel = i; render(); }
+      root.addEventListener('pointermove', stickMove);
+      root.addEventListener('pointerup', stickUp);
+      root.addEventListener('pointercancel', stickUp);
+    }
+    function stickMove(event) {
+      if (!stick || view !== 'play') return;
+      const p = toUnits(event);
+      if (!eng.moveSticker(stick.i, p.x + stick.dx, p.y + stick.dy).ok) return;
+      const k = eng.stickers()[stick.i], node = parts.stickers.querySelector(`.dd-sticker[data-i="${stick.i}"]`);
+      if (node) node.setAttribute('transform', `translate(${k.x} ${k.y})`);
+    }
+    function stickUp() {
+      const moved = !!stick;
+      stopDragListeners();
+      if (moved && view === 'play') save();
+    }
+    function onStickerKey(event) {
+      if (mode !== 'decorate') return;
+      const node = event.target && event.target.closest ? event.target.closest('.dd-sticker') : null;
+      const i = node ? +node.dataset.i : -1, k = eng.stickers()[i];
+      if (!k) return;
+      const step = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[event.key];
+      if (step) eng.moveSticker(i, k.x + step[0], k.y + step[1]);
+      else if (event.key === '+' || event.key === '=') eng.resizeSticker(i, k.s * 1.25);
+      else if (event.key === '-') eng.resizeSticker(i, k.s / 1.25);
+      else if (event.key === 'Delete' || event.key === 'Backspace') { eng.removeSticker(i); sel = -1; }
+      else return;
+      event.preventDefault();
+      if (sel !== -1) sel = i;
+      save();
+      render();
+      const again = parts.stickers.querySelector(`.dd-sticker[data-i="${i}"]`);
+      if (again) again.focus();
+    }
+
     // ----- free pen: a stroke follows the finger; with the eraser, touching a stroke removes it -----
     function penDown(event) {
       if (event.cancelable) event.preventDefault();
@@ -627,7 +779,7 @@
     async function saveImage() {
       if (view !== 'play' || !eng.isComplete() || host.querySelector('.pz-save')) return;
       const snap = eng.snapshot();
-      const stored = ctx && ctx.savePicture ? ctx.savePicture({ id: pic.id, fills: snap.fills, strokes: snap.strokes }) : null;
+      const stored = ctx && ctx.savePicture ? ctx.savePicture({ id: pic.id, fills: snap.fills, strokes: snap.strokes, stickers: snap.stickers }) : null;
       const file = `dot-to-dot-${pic.id}.png`;
       const note = el('div', 'pz-save');
       note.append(el('p', 'pz-save-text', 'Making your picture…'));
@@ -680,7 +832,7 @@
     return {
       destroy() { alive = false; save(); clearTimers(); stopDragListeners(); freeSaveUrl(); },
       // Read-only helpers for the automated tests.
-      _view: () => view, _mode: () => mode, _sub: () => sub, _picture: () => (pic ? pic.id : null), _engine: () => eng,
+      _view: () => view, _mode: () => mode, _sel: () => sel, _sub: () => sub, _picture: () => (pic ? pic.id : null), _engine: () => eng,
       _progress: () => JSON.parse(JSON.stringify(progress)), _colour: () => ({ colour, tool, sub, penW })
     };
   }

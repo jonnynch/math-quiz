@@ -17,6 +17,9 @@
     // game.js sets this: called with (playerNumber, profileOrNull) after a profile is picked.
     onProfileChosen: null,
 
+    // The profile's sticker book as a picker (categories, tabs, previews); onPick(sticker) runs for a collected sticker.
+    stickerPicker(profile, onPick) { return stickerSection(profile, { onPick }); },
+
     selectedProfile(playerNumber) {
       const select = $('profile' + playerNumber);
       return select && select.value ? Store.getProfile(select.value) : null;
@@ -554,21 +557,26 @@
   // Counts are calculated from Store.STICKER_CATEGORIES and the profile's saved stickers; selecting a tab changes nothing saved.
   const stickerTab = {};   // profile id -> selected category id (kept while the page is open)
   const iconMode = {};     // profile id -> true while choosing the profile icon from the sticker book (kept while the page is open)
+  const pickerTab = {};    // profile id -> selected category while the sticker book is used as a picker (Dot to Dot decorating)
 
-  function stickerSection(profile) {
+  // opts.onPick (optional): the same book becomes a picker for other screens (Dot to Dot stickers). Only collected stickers are
+  // listed and each calls onPick(sticker); the profile icon, its toggle and the saved profile are never touched in this mode.
+  function stickerSection(profile, opts) {
+    const onPick = opts && opts.onPick;
+    const tabState = onPick ? pickerTab : stickerTab;
     const box = element('div', 'sticker-section');
     const draw = (focusTab) => {
       box.innerHTML = '';
       const owned = new Set(profile.stickers);
       const stats = Store.STICKER_CATEGORIES.map(category => ({ category, collected: category.stickers.filter(s => owned.has(s)).length }));
-      const selected = stats.find(x => x.category.id === stickerTab[profile.id]) || stats.find(x => x.collected > 0) || stats[0];
+      const selected = stats.find(x => x.category.id === tabState[profile.id]) || stats.find(x => x.collected > 0) || stats[0];
       const total = Store.STICKERS.filter(s => owned.has(s)).length;
       const progress = element('p', 'detail-title sticker-progress', `${total} / ${Store.STICKERS.length} stickers collected`);
       progress.dataset.stickerProgress = '';
       box.append(progress);
 
       // Icon mode reuses this same sticker book: collected stickers become tappable, everything else is unchanged.
-      const picking = !!iconMode[profile.id];
+      const picking = onPick ? true : !!iconMode[profile.id];
       const custom = !!profile.icon && owned.has(profile.icon);
       const bar = element('div', 'icon-mode-bar');
       const toggle = element('button', `secondary-button small icon-mode-toggle${picking ? ' selected' : ''}`, picking ? 'Done' : 'Choose profile icon');
@@ -584,9 +592,9 @@
         reset.addEventListener('click', () => chooseIcon(''));
         bar.append(reset);
       }
-      box.append(bar);
+      if (!onPick) box.append(bar);
       const note = element('p', 'setting-help icon-mode-note', picking ? 'Tap a collected sticker to use it as your icon. Stickers you have not collected yet cannot be chosen.' : '');
-      if (picking) box.append(note);
+      if (picking && !onPick) box.append(note);
       const chooseIcon = (icon) => {
         const result = Store.setProfileIcon(profile, icon);
         if (result.error) { note.textContent = result.error; note.className = 'setting-help error icon-mode-note'; return; }
@@ -605,7 +613,7 @@
         tab.setAttribute('aria-selected', String(isSelected));
         tab.dataset.category = category.id;
         tab.append(element('span', 'sticker-tab-name', `${category.icon} ${category.name}`), element('span', 'sticker-tab-count', `${collected} / ${category.stickers.length}`));
-        tab.addEventListener('click', () => { stickerTab[profile.id] = category.id; draw(true); });
+        tab.addEventListener('click', () => { tabState[profile.id] = category.id; draw(true); });
         tabs.append(tab);
       });
       box.append(tabs);
@@ -615,14 +623,15 @@
       if (picking) book.classList.add('icon-mode');
       selected.category.stickers.forEach(sticker => {
         const has = owned.has(sticker);
+        if (onPick && !has) return;
         if (picking && has) {
-          const isIcon = custom && profile.icon === sticker;
+          const isIcon = !onPick && custom && profile.icon === sticker;
           const item = element('button', `sticker selectable${isIcon ? ' is-icon' : ''}`, sticker);
           item.type = 'button';
           item.dataset.sticker = sticker;
           item.setAttribute('aria-pressed', String(isIcon));
-          item.setAttribute('aria-label', isIcon ? 'Current profile icon' : 'Use this sticker as the profile icon');
-          item.addEventListener('click', () => chooseIcon(sticker));
+          item.setAttribute('aria-label', onPick ? 'Add this sticker to the picture' : isIcon ? 'Current profile icon' : 'Use this sticker as the profile icon');
+          item.addEventListener('click', () => (onPick ? onPick(sticker) : chooseIcon(sticker)));
           book.append(item);
           return;
         }
@@ -630,6 +639,7 @@
         item.setAttribute('aria-label', has ? 'Collected sticker' : 'Sticker not collected yet');
         book.append(item);
       });
+      if (onPick && !selected.category.stickers.some(x => owned.has(x))) book.append(element('p', 'setting-help', 'No stickers collected in this group yet.'));
       box.append(book);
       if (focusTab) box.querySelector('.sticker-tab.selected').focus();
     };

@@ -908,6 +908,20 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
 .dd-swatch { aspect-ratio: 1; min-height: 48px; border-radius: 50%; border: 3px solid rgba(0, 0, 0, .25); color: #111; font-size: 1.4rem; font-weight: 900; }
 .dd-swatch.on, .dd-tools-row .on { border-color: var(--navy); box-shadow: 0 0 0 3px var(--navy); }
 .dd-play[data-mode="dots"] .dd-colour-tools, .dd-play[data-mode="colour"] .dd-dot-tools, .dd-play[data-mode="colour"] .dd-progress-row { display: none; }
+/* Decorate mode: stickers sit above the colouring and pen; only stickers react to touch, the colouring underneath does not */
+.dd-play[data-mode="decorate"] .dd-colour-tools, .dd-play[data-mode="decorate"] .dd-dot-tools, .dd-play[data-mode="decorate"] .dd-progress-row, .dd-play:not([data-mode="decorate"]) .dd-decor-tools { display: none; }
+.dd-decor-tools { display: grid; gap: 10px; }
+.dd-picker { max-height: 42vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px; border-radius: 14px; background: var(--surface); }
+.dd-picker .sticker-tabs { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.dd-picker button.sticker.selectable { min-height: 52px; }
+.dd-stickers { filter: drop-shadow(0 3px 3px rgba(23, 37, 84, .35)); pointer-events: none; }
+.dd-decorating .dd-stickers { pointer-events: auto; }
+.dd-decorating .dd-sticker { cursor: grab; touch-action: none; }
+.dd-sticker-hit { fill: transparent; }
+.dd-sticker-art { pointer-events: none; }
+.dd-sel { fill: rgba(59, 130, 246, .12); stroke: #2563eb; stroke-width: 3; stroke-dasharray: 6 5; }
+.dd-sticker:focus-visible { outline: none; }
+.dd-sticker:focus-visible .dd-sel { stroke: #f97316; }
 #ddColour.pulse { animation: dd-btn 1s ease-in-out infinite; }
 @keyframes dd-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes dd-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.3); } }
