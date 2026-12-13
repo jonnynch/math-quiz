@@ -24,7 +24,10 @@ const OTHER=[['toddler'],['age4'],['age5'],['age6'],['grade1','mixed'],['grade2'
     await page.goto(url);
     await page.evaluate((mode,lv,topic,lv2)=>{
       document.querySelector(`[data-mode=${mode}]`).click();
-      const set=(n,l,t)=>{const d=document.getElementById('difficulty'+n);d.value=l;d.dispatchEvent(new Event('change'));if(t) document.getElementById('topic'+n).value=t;};
+      // The set-up screen only offers Mixed All Questions / Targeted Revision (individual topics are not selectable), so force
+      // the question generator to deal the requested topic for the practice mode the player really starts with.
+      if(topic){const Q=window.MQQuestions,realBank=Q.buildQuestionBank; Q.buildQuestionBank=(l,t,n)=>realBank(l,topic,n);}
+      const set=(n,l)=>{const d=document.getElementById('difficulty'+n);d.value=l;d.dispatchEvent(new Event('change'));};
       set(1,lv,topic); if(mode==='versus') set(2,lv2,topic);
       document.getElementById('profile1').value='a1'; if(mode==='versus') document.getElementById('profile2').value='b2';
       document.getElementById('startButton').click();
