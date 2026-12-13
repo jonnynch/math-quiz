@@ -50,6 +50,8 @@ Current status: **Normal and Large text: 0 problems in every tested size (568×2
 ### Viewports used (CSS px)
 `layout-game.check.js` landscape phone 844×390 (iPhone 12–14; very short/unusual sizes 568×280, 667×300, 740×320, 800×300, 844×340 and 932×360 are intentionally not tested); other layout checks cover further phone, tablet and desktop sizes; portrait 390×844 and 360×640; tablet 768×1024; desktop 1280×800.
 
+- `npm run test:revision` — Targeted Revision availability, weighting, 1.1× practice-mode reward, persistence and set-up UI (Node + jsdom).
+
 ## Writing new checks
 - Derive the expected answer independently from the question text (as `questions.check.js` does).
 - For UI flow tests, dispatch `pointerdown` on `.answer-button` (that is the real input path).

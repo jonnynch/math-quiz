@@ -142,7 +142,25 @@
     };
   }
 
+  // Targeted Revision: the topics to practise, taken from the SAME analysis as Learning Insights (analysis.needsWork, then
+  // developing topics under REVISE_DEVELOPING_BELOW; no separate weak-topic rule), limited to `offered` (topics the chosen
+  // grade can generate) and REVISE_MAX. Each gets a weight that falls as first-try accuracy and recent misses improve:
+  // weak 3 / developing 1, plus 1 per 20 points under 100% accuracy, plus 0.5 per wrong first answer in the latest 10.
+  // A topic that recovers leaves the list (it is no longer weak or developing under 80%). No data -> empty list.
+  function revisionTargets(analysis, offered) {
+    const ok = (t) => !Array.isArray(offered) || offered.includes(t.topic);
+    const list = [
+      ...((analysis && analysis.needsWork) || []).map(t => ({ ...t, reason: 'weak' })),
+      ...((analysis && analysis.developing) || []).filter(t => t.accuracy < REVISE_DEVELOPING_BELOW).map(t => ({ ...t, reason: 'developing' }))
+    ].filter(ok).slice(0, REVISE_MAX);
+    return list.map(t => ({
+      topic: t.topic, label: t.label, reason: t.reason, accuracy: t.accuracy,
+      weight: (t.reason === 'weak' ? 3 : 1) + (100 - t.accuracy) / 20 + t.recentMisses / 2
+    }));
+  }
+
   const api = {
+    revisionTargets,
     MAX_RECORDS, MIN_SAMPLE, WEAK_BELOW, MIN_MISSES, RECENT_WINDOW, RECENT_MISSES, STRONG_FROM, REVISE_MAX, TREND_MIN,
     cleanRecord, clean, make, add, analyse
   };

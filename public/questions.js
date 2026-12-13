@@ -48,7 +48,8 @@
   const isGrade = (difficulty) => /^grade[1-6]$/.test(difficulty);
   const gradeOf = (difficulty) => Number(String(difficulty).replace('grade', ''));
   const difficultyLabel = (value) => (DIFFICULTIES.find(d => d.value === value) || {}).label || value;
-  const topicLabel = (value) => (TOPICS.find(t => t.value === value) || {}).label || value;
+  const REVISE_TOPIC = 'revise';   // practice mode (not a question topic): Targeted Revision
+  const topicLabel = (value) => (value === REVISE_TOPIC ? 'Targeted Revision' : (TOPICS.find(t => t.value === value) || {}).label || value);
   const topicsFor = (difficulty) => isGrade(difficulty) ? TOPICS.filter(t => t.grades.includes(gradeOf(difficulty))) : [];
   const normaliseTopic = (difficulty, topic) =>
     topicsFor(difficulty).some(t => t.value === topic) ? topic : DEFAULT_TOPIC;
@@ -3031,6 +3032,34 @@
     return shuffledCopy(bank);
   }
 
+  // Targeted Revision: questions drawn from `targets` ([{ topic, weight }], topics the grade offers) in proportion to
+  // their weights, at the chosen grade's normal calibration (each question comes from the ordinary generator).
+  // De-duplicated like Mixed All; a small pool is topped up with Mixed All questions so nothing repeats early.
+  // No usable target -> an ordinary Mixed All bank.
+  const REVISE_MIN_BANK = 60;
+  function buildRevisionBank(difficulty, targets, size = 300) {
+    const offered = topicsFor(difficulty).map(t => t.value).filter(t => t !== DEFAULT_TOPIC);
+    const usable = (Array.isArray(targets) ? targets : []).filter(t => t && offered.includes(t.topic) && t.weight > 0);
+    if (!usable.length) return buildQuestionBank(difficulty, DEFAULT_TOPIC, 500);
+    const seen = new Set();
+    const bank = [];
+    for (let i = 0; i < size * 3 && bank.length < size; i++) {
+      const q = generateQuestion(difficulty, weightedChoose(usable.map(t => [t.topic, t.weight])));
+      const key = questionKey(q);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      bank.push(q);
+    }
+    for (let i = 0; i < REVISE_MIN_BANK * 3 && bank.length < REVISE_MIN_BANK; i++) {
+      const q = generateQuestion(difficulty, DEFAULT_TOPIC);
+      const key = questionKey(q);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      bank.push(q);
+    }
+    return shuffledCopy(bank);
+  }
+
   // A deck deals every question in the bank once, in random order. When all have been used it is
   // reshuffled (so the game never stops), and the first card of the new round is never the last one
   // just shown. Create a new deck for each game: that is what resets the tracking.
@@ -3065,7 +3094,7 @@
   }
 
   const api = {
-    DIFFICULTIES, TOPICS, DEFAULT_TOPIC, isGrade, gradeOf, difficultyLabel, topicLabel, topicsFor, normaliseTopic,
+    DIFFICULTIES, TOPICS, DEFAULT_TOPIC, REVISE_TOPIC, buildRevisionBank, isGrade, gradeOf, difficultyLabel, topicLabel, topicsFor, normaliseTopic,
     generateQuestion, shuffledCopy, intBetween, choose,
     questionKey, buildQuestionBank, createQuestionDeck
   };

@@ -143,9 +143,12 @@
   const isRewardGrade = (g) => Number.isInteger(g) && g >= 1 && g <= 6;
   // Screen time is earned ONLY by Mixed All Questions (the canonical topic value 'all') in Grade 1-6.
   // REWARD_RULE marks banks whose pending progress is known to be Mixed All only (see cleanRewards).
+  // Targeted Revision ('revise', a practice mode built from the profile's Learning Insights) also earns, with an extra
+  // practice-mode multiplier. Every other topic value never earns.
   const REWARD_TOPIC = 'all';
   const REWARD_RULE = 2;
-  const isRewardEligible = (grade, topic) => isRewardGrade(grade) && topic === REWARD_TOPIC;
+  const PRACTICE_MULT = { all: 1.0, revise: 1.1 };
+  const isRewardEligible = (grade, topic) => isRewardGrade(grade) && (topic === REWARD_TOPIC || topic === 'revise');
   // School grade = the child's real grade at school (1-6), kept apart from the game difficulty they pick.
   // null means "not set yet" (existing profiles, new profiles). Practising a game grade below the school grade
   // earns half the screen time. A school grade that is not set yet is treated as Grade 1, so nothing is reduced
@@ -153,6 +156,15 @@
   const SCHOOL_GRADE_BELOW_MULT = 0.5;
   const schoolMult = (gameGrade, schoolGrade) => (gameGrade < (isRewardGrade(schoolGrade) ? schoolGrade : 1) ? SCHOOL_GRADE_BELOW_MULT : 1);
   const whole = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  // The multiplier shown beside a practice option: game-grade x school-grade x practice-mode (accuracy is only known
+  // after the game). Uses the parent-configured grade multipliers; nothing is rounded here (see formatMultiplier).
+  function optionMultiplier(grade, profile, mode, config) {
+    if (!isRewardGrade(grade) || !Object.prototype.hasOwnProperty.call(PRACTICE_MULT, mode)) return null;
+    const cfg = config || data.settings.rewards;
+    const school = profile && profile.schoolGrade !== undefined ? profile.schoolGrade : null;
+    return cfg.grades[grade - 1] * schoolMult(grade, school) * PRACTICE_MULT[mode];
+  }
+  const formatMultiplier = (m) => `${Number(m.toFixed(3))}×`;
 
   // Reward settings: anything missing or out of range falls back to the default for that value.
   function cleanRewardConfig(raw) {
@@ -184,7 +196,13 @@
     for (let g = 1; g <= 6; g++) {
       const p = rawPending[g];
       const completed = p && typeof p === 'object' ? whole(p.completed) : 0;
-      if (completed) pending[g] = { completed, correct: Math.min(whole(p.correct), completed) };
+      if (completed) {
+        const correct = Math.min(whole(p.correct), completed);
+        pending[g] = { completed, correct };
+        // Answers given in Targeted Revision (subset of the above); absent in older data = all Mixed All.
+        const tCompleted = Math.min(whole(p.tCompleted), completed);
+        if (tCompleted) Object.assign(pending[g], { tCompleted, tCorrect: Math.min(whole(p.tCorrect), tCompleted, correct) });
+      }
     }
     const s = r.session;
     let session = null;
@@ -192,7 +210,7 @@
       session = {
         id: String(s.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30),
         grade: s.grade,
-        topic: REWARD_TOPIC,
+        topic: s.topic === 'revise' ? 'revise' : REWARD_TOPIC,
         completed: whole(s.completed),
         correct: Math.min(whole(s.correct), whole(s.completed))
       };
@@ -446,9 +464,11 @@
   // Minutes for one batch of completed questions. Rounds down once, at the end, never per question.
   // schoolGrade (optional): the profile's school grade (1-6, or null when not set). Leave it out (undefined) for the
   // plain calculation without the school-grade rule.
-  function calcReward(grade, completed, correct, config, schoolGrade) {
+  // targeted (optional): how many of the correct answers came from Targeted Revision. A batch made only of Targeted
+  // answers gets exactly PRACTICE_MULT.revise (1.1x); only Mixed All gets 1.0x; a batch of both is blended per answer.
+  function calcReward(grade, completed, correct, config, schoolGrade, targeted) {
     const cfg = config || data.settings.rewards;
-    const result = { accuracy: completed ? (correct / completed) * 100 : 0, accuracyMult: 0, difficulty: 0, schoolMult: 1, minutes: 0 };
+    const result = { accuracy: completed ? (correct / completed) * 100 : 0, accuracyMult: 0, difficulty: 0, schoolMult: 1, practiceMult: 1, minutes: 0 };
     if (schoolGrade !== undefined && isRewardGrade(grade)) {
       result.schoolMult = schoolMult(grade, schoolGrade);
     }
@@ -457,7 +477,10 @@
     result.accuracyMult = cfg.accuracy[0];
     REWARD_TIER_MINS.forEach((min, i) => { if (correct * 100 >= min * completed) result.accuracyMult = cfg.accuracy[i]; });
     result.difficulty = cfg.grades[grade - 1];
-    result.minutes = Math.floor(correct * cfg.base * result.accuracyMult * result.difficulty * result.schoolMult + 1e-9);
+    const t = Math.min(whole(targeted), correct);
+    const revise = PRACTICE_MULT.revise;
+    result.practiceMult = t === 0 ? 1 : t === correct ? revise : (correct - t + t * revise) / correct;
+    result.minutes = Math.floor(correct * cfg.base * result.accuracyMult * result.difficulty * result.schoolMult * result.practiceMult + 1e-9);
     return result;
   }
 
@@ -470,6 +493,10 @@
     const p = r.pending[s.grade] || (r.pending[s.grade] = { completed: 0, correct: 0 });
     p.completed += s.completed;
     p.correct += s.correct;
+    if (s.topic === 'revise') {
+      p.tCompleted = (p.tCompleted || 0) + s.completed;
+      p.tCorrect = (p.tCorrect || 0) + s.correct;
+    }
     return s;
   }
 
@@ -479,7 +506,7 @@
     const r = profile.rewards;
     const p = r.pending[grade];
     if (!p || p.completed < data.settings.rewards.minBatch) return null;
-    const calc = calcReward(grade, p.completed, p.correct, null, profile.schoolGrade === undefined ? null : profile.schoolGrade);
+    const calc = calcReward(grade, p.completed, p.correct, null, profile.schoolGrade === undefined ? null : profile.schoolGrade, p.tCorrect);
     delete r.pending[grade];
     r.earned += calc.minutes;
     r.earnTx.unshift({ t: Date.now(), grade, completed: p.completed, correct: p.correct, minutes: calc.minutes });
@@ -557,7 +584,7 @@
     },
 
     // ---------- screen-time bank ----------
-    REWARD_DEFAULTS, REWARD_TIER_MINS, REWARD_TOPIC, profileIcon, isRewardGrade, isRewardEligible, calcReward, schoolMult, rewardBalance, rewardPercent,
+    REWARD_DEFAULTS, REWARD_TIER_MINS, REWARD_TOPIC, profileIcon, isRewardGrade, isRewardEligible, calcReward, schoolMult, optionMultiplier, formatMultiplier, PRACTICE_MULT, rewardBalance, rewardPercent,
     getRewardConfig: () => data.settings.rewards,
     // Parent-only: needs a successful parent verification (see parent.js). Checked here, not just in the UI.
     setRewardConfig(changes) {
@@ -590,7 +617,7 @@
       if (r.settled.includes(sessionId)) return false;
       const before = JSON.stringify(r);
       if (r.session && (r.session.id !== sessionId || r.session.grade !== grade)) closeStaleSession(profile);
-      if (!r.session) r.session = { id: sessionId, grade, topic: REWARD_TOPIC, completed: 0, correct: 0 };
+      if (!r.session) r.session = { id: sessionId, grade, topic: topic === 'revise' ? 'revise' : REWARD_TOPIC, completed: 0, correct: 0 };
       r.session.completed += 1;
       if (correct) r.session.correct += 1;
       const saved = save();

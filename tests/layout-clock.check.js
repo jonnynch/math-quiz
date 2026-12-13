@@ -23,7 +23,10 @@ const MIN_TOUCH=30; // px: smallest answer button allowed (the layout itself aim
           await page.goto(url);
           await page.evaluate((mode)=>{
             document.querySelector(`[data-mode=${mode}]`).click();
-            const set=(n,l)=>{const d=document.getElementById('difficulty'+n);d.value=l;d.dispatchEvent(new Event('change'));document.getElementById('topic'+n).value='clock';};
+            // The set-up screen only offers Mixed All Questions / Targeted Revision (individual topics are not selectable), so
+            // force the question generator to deal clock questions for the practice mode the player really starts with.
+            const Q=window.MQQuestions,realBank=Q.buildQuestionBank; Q.buildQuestionBank=(lv,topic,n)=>realBank(lv,'clock',n);
+            const set=(n,l)=>{const d=document.getElementById('difficulty'+n);d.value=l;d.dispatchEvent(new Event('change'));};
             set(1,'grade4'); if(mode==='versus') set(2,'grade1');
             document.getElementById('profile1').value='a1'; if(mode==='versus') document.getElementById('profile2').value='b2';
             document.getElementById('startButton').click();

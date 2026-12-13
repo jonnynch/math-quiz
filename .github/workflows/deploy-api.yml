@@ -1,7 +1,15 @@
 name: Deploy API
 
-# Manual only: deploys the math-quiz-api Worker and applies D1 migrations. The static app deploys separately.
+# Deploys the math-quiz-api Worker and applies D1 migrations: automatically when API-related files change on main,
+# or manually. The static app deploys separately. Feature branches and PRs never deploy (job is restricted to main).
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - '.github/workflows/deploy-api.yml'
+      - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
 
 permissions:
