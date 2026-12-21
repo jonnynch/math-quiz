@@ -812,7 +812,8 @@
       return;
     }
     const profile = Store.getProfile($('achievementsProfile').value) || profiles[0];
-    const total = Trophies.LEVELS.length * Trophies.TIERS.length + Trophies.BALLOON_TROPHIES.length + Trophies.WHACK_TROPHIES.length + Trophies.STICKER_TROPHIES.length;
+    const total = Trophies.LEVELS.length * Trophies.TIERS.length + Trophies.BALLOON_TROPHIES.length + Trophies.WHACK_TROPHIES.length + Trophies.STICKER_TROPHIES.length
+      + Object.values(Trophies.ARCADE).reduce((sum, g) => sum + g.list.length, 0);
     $('achievementsSummary').textContent = `🏆 ${Trophies.unlockedCount(profile)} / ${total} trophies collected`;
     Trophies.LEVELS.forEach(level => {
       const trophies = Trophies.progressFor(profile, level);
@@ -834,6 +835,14 @@
     balloon.forEach(t => bg.append(trophyCard(t)));
     bs.append(bh, bg);
     list.append(bs);
+    Object.keys(Trophies.ARCADE).forEach(key => {
+      const won = Trophies.arcadeProgress(profile, key), section = element('section', `trophy-level trophy-${key}`);
+      const head = element('div', 'trophy-level-head'), grid = element('div', 'trophy-grid');
+      head.append(element('h3', '', Trophies.ARCADE[key].title), element('span', 'trophy-level-count', `${won.filter(t => t.unlocked).length} / ${won.length}`));
+      won.forEach(t => grid.append(trophyCard(t)));
+      section.append(head, grid);
+      list.append(section);
+    });
     // Whack-a-Mole trophies (same page, same cards; kept per profile)
     const whack = Trophies.whackProgress(profile);
     const ws = element('section', 'trophy-level trophy-whack');

@@ -289,6 +289,8 @@
     return {
       reactionBest: Number.isFinite(ms) && ms >= 1 && ms <= 60000 ? ms : null,
       balloonBest: Math.min(whole(p.balloonBest), 1000000),
+      bricksBest: Math.min(whole(p.bricksBest), 1000000),
+      dashBest: Math.min(whole(p.dashBest), 1000000),
       session,
       log,
       design: cleanDesign(p.design),
@@ -776,8 +778,15 @@
         previous = pz.balloonBest;
         better = value > previous;
         if (better) pz.balloonBest = Math.min(value, 1000000);
+      } else if (kind === 'bricks' || kind === 'dash') {   // bricks: score; dash: seconds survived
+        const key = `${kind}Best`;
+        value = Math.floor(value);
+        if (value < 1) return { isNew: false, best: pz[key], saved: false };
+        previous = pz[key] || 0;
+        better = value > previous;
+        if (better) pz[key] = Math.min(value, 1000000);
       } else return { isNew: false, best: null, saved: false };
-      const best = kind === 'reaction' ? pz.reactionBest : pz.balloonBest;
+      const best = pz[`${kind}Best`];
       return { isNew: better, first: better && !previous, best, saved: better ? save() : true };
     },
     save,
