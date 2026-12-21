@@ -6,6 +6,24 @@
   const COLOURS = ['', '#22c55e', '#f59e0b', '#ef4444'];
   const speedFor = (level) => Math.min(520, 260 + 30 * (level - 1));
 
+  // Power-ups join one level at a time, starting at level 2. Timed ones last `secs`; catching it again restarts the time.
+  const POWERS = {
+    wide:   { from: 2, mark: '↔', label: 'Long paddle', secs: 12, colour: '#a855f7' },
+    slow:   { from: 2, mark: '🐢', label: 'Slow ball', secs: 10, colour: '#14b8a6' },
+    sticky: { from: 3, mark: '🧲', label: 'Sticky paddle', secs: 12, colour: '#ec4899' },
+    multi:  { from: 4, mark: '⚪', label: 'Multi-ball', secs: 0, colour: '#3b82f6' },
+    life:   { from: 5, mark: '❤️', label: 'Extra life', secs: 0, colour: '#f43f5e' }
+  };
+  const MAX_BALLS = 3, MAX_LIVES = 5, DROP_SPEED = 130, HOLD = 3;
+
+  // Up to four special bricks, spread through the layout; newest power-up types come first.
+  function addPowers(bricks, level) {
+    const types = Object.keys(POWERS).filter(k => POWERS[k].from <= level).reverse();
+    const n = Math.min(level - 1, 4);
+    for (let i = 0; i < n; i++) bricks[Math.floor((i + 0.5) * bricks.length / n)].power = types[i % types.length];
+    return bricks;
+  }
+
   // Four patterns take turns; more rows and tougher bricks as the level rises.
   function layout(level) {
     const bricks = [], rows = Math.min(8, 2 + level), kind = (level - 1) % 4;
@@ -16,7 +34,7 @@
       const hp = level >= 5 && r === 0 ? 3 : level >= 2 && r < 2 ? 2 : 1;
       bricks.push({ x: 4 + c * 49.5, y: 40 + r * 22, w: 45.5, h: 18, hp });
     }
-    return bricks;
+    return addPowers(bricks, level);
   }
 
   // Ball against a rectangle: reverses the ball on the side it entered by. True on a hit.
@@ -57,15 +75,69 @@
     host.append(game);
 
     let state = 'intro', score = 0, lives = LIVES, level = 1, bricks = layout(1), paddle = (W - PW) / 2;
-    let ball, raf = 0, last = 0;
+    let balls, drops = [], effects = {}, raf = 0, last = 0;
 
-    const serve = () => { ball = { x: paddle + PW / 2, y: PY - R - 1, vx: 0, vy: 0, stuck: true }; };
-    const launch = () => {
-      if (state !== 'playing' || !ball.stuck) return;
-      const s = speedFor(level);
-      Object.assign(ball, { stuck: false, vx: s * 0.45, vy: -s * 0.893 });
+    const width = () => (effects.wide ? PW * 1.6 : PW);
+    const speed = () => speedFor(level) * (effects.slow ? 0.7 : 1);
+    // A new serve clears every effect and falling power-up.
+    const serve = () => { effects = {}; drops = []; balls = [{ x: paddle + PW / 2, y: PY - R - 1, vx: 0, vy: 0, stuck: true, dx: PW / 2 }]; };
+    function release(b) {
+      const a = Math.max(-1, Math.min(1, b.dx / width() * 2 - 1)) * 1.05 || 0.47;
+      Object.assign(b, { stuck: false, hold: 0, vx: speed() * Math.sin(a), vy: -speed() * Math.cos(a) });
+    }
+    const launch = () => { if (state === 'playing') balls.filter(b => b.stuck).forEach(release); };
+    const hud = () => {
+      const active = Object.keys(effects).map(k => `${POWERS[k].mark} ${Math.ceil(effects[k])}s`).join('  ');
+      stats.textContent = `⭐ ${score}  ❤️ ${lives}  Level ${level}${active ? `  ${active}` : ''}`;
     };
-    const hud = () => { stats.textContent = `⭐ ${score}  ❤️ ${lives}  Level ${level}`; };
+    // Keeps the paddle on the board and carries any caught ball with it.
+    function settle(x) {
+      paddle = Math.max(0, Math.min(W - width(), x));
+      balls.forEach(b => { if (b.stuck) b.x = paddle + Math.min(b.dx, width()); });
+    }
+    // Ball speed follows the slow effect, both when it starts and when it ends.
+    const retune = () => balls.forEach(b => {
+      const now = Math.hypot(b.vx, b.vy);
+      if (now) { b.vx *= speed() / now; b.vy *= speed() / now; }
+    });
+
+    function collect(type) {
+      const p = POWERS[type];
+      if (type === 'life') lives = Math.min(MAX_LIVES, lives + 1);
+      else if (type === 'multi') {
+        const from = balls.find(b => !b.stuck) || balls[0];
+        for (const a of [-0.7, 0.7]) {
+          if (balls.length >= MAX_BALLS) break;
+          balls.push({ x: from.x, y: from.y, vx: speed() * Math.sin(a), vy: -speed() * Math.cos(a), stuck: false, dx: PW / 2 });
+        }
+      } else {
+        const centre = paddle + width() / 2;
+        effects[type] = p.secs;
+        settle(centre - width() / 2);
+        retune();
+      }
+      hud();
+    }
+
+    function tick(dt) {
+      Object.keys(effects).forEach(k => {
+        effects[k] -= dt;
+        if (effects[k] > 0) return;
+        const centre = paddle + width() / 2;
+        delete effects[k];
+        if (k === 'sticky') balls.filter(b => b.stuck).forEach(release);
+        settle(centre - width() / 2);
+        retune();
+      });
+      balls.filter(b => b.stuck && b.hold > 0).forEach(b => { b.hold -= dt; if (b.hold <= 0) release(b); });
+      drops.slice().forEach(d => {
+        d.y += DROP_SPEED * dt;
+        const caught = d.y + 11 >= PY && d.y - 11 <= PY + PH && d.x + 11 >= paddle && d.x - 11 <= paddle + width();
+        if (caught || d.y > H + 11) drops = drops.filter(x => x !== d);
+        if (caught) collect(d.type);
+      });
+      hud();
+    }
 
     function panel(title, text, label, fn) {
       over.innerHTML = '';
@@ -76,48 +148,72 @@
     function draw() {
       if (!g) return;
       g.clearRect(0, 0, W, H);
+      g.textAlign = 'center';
       bricks.forEach(b => {
         g.fillStyle = COLOURS[b.hp]; g.fillRect(b.x, b.y, b.w, b.h);
-        if (b.hp > 1) { g.fillStyle = '#fff'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText(b.hp, b.x + b.w / 2, b.y + 14); }
+        g.fillStyle = '#fff'; g.font = 'bold 13px sans-serif';
+        if (b.power) {                                  // gold frame and the power-up's mark
+          g.strokeStyle = '#fde047'; g.lineWidth = 3; g.strokeRect(b.x, b.y, b.w, b.h);
+          g.fillText(POWERS[b.power].mark + (b.hp > 1 ? ` ${b.hp}` : ''), b.x + b.w / 2, b.y + 14);
+        } else if (b.hp > 1) g.fillText(b.hp, b.x + b.w / 2, b.y + 14);
       });
-      g.fillStyle = '#38bdf8'; g.fillRect(paddle, PY, PW, PH);
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(ball.x, ball.y, R, 0, 7); g.fill();
-      if (ball.stuck && state === 'playing') { g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('Tap to launch', W / 2, 340); }
+      drops.forEach(d => {
+        g.fillStyle = POWERS[d.type].colour; g.beginPath(); g.arc(d.x, d.y, 11, 0, 7); g.fill();
+        g.fillStyle = '#fff'; g.font = 'bold 13px sans-serif'; g.fillText(POWERS[d.type].mark, d.x, d.y + 5);
+      });
+      g.fillStyle = effects.sticky ? '#ec4899' : effects.wide ? '#a855f7' : '#38bdf8'; g.fillRect(paddle, PY, width(), PH);
+      g.fillStyle = effects.slow ? '#5eead4' : '#fff';
+      balls.forEach(b => { g.beginPath(); g.arc(b.x, b.y, R, 0, 7); g.fill(); });
+      g.fillStyle = '#fff'; g.font = 'bold 18px sans-serif';
+      const active = Object.keys(effects).map(k => POWERS[k].label).join(' + ');
+      if (active) g.fillText(active, W / 2, 24);
+      if (state === 'playing' && balls.some(b => b.stuck)) g.fillText('Tap to launch', W / 2, 340);
     }
 
     function move(x) {
       if (state !== 'playing') return;
-      paddle = Math.max(0, Math.min(W - PW, x - PW / 2));
-      if (ball.stuck) ball.x = paddle + PW / 2;
+      settle(x - width() / 2);
       draw();
     }
 
     // Moves in steps smaller than the ball, so it can never pass through a brick or the paddle.
     function step(dt) {
-      if (state !== 'playing' || ball.stuck) return;
+      if (state !== 'playing') return;
+      tick(dt);
+      for (const ball of balls.slice()) {
+        if (!ball.stuck && moveBall(ball, dt)) return;          // level cleared: a fresh serve replaces the balls
+      }
+      if (!balls.length) {
+        lives -= 1; serve(); hud();
+        if (lives <= 0) gameOver();
+      }
+    }
+    function moveBall(ball, dt) {
       const n = Math.max(1, Math.ceil(Math.hypot(ball.vx, ball.vy) * dt / (R / 2)));
-      for (let i = 0; i < n; i++) {
+      for (let i = 0; i < n && !ball.stuck; i++) {
         ball.x += ball.vx * dt / n; ball.y += ball.vy * dt / n;
         if (ball.x < R) { ball.x = R; ball.vx = Math.abs(ball.vx); }
         if (ball.x > W - R) { ball.x = W - R; ball.vx = -Math.abs(ball.vx); }
         if (ball.y < R) { ball.y = R; ball.vy = Math.abs(ball.vy); }
-        if (ball.vy > 0 && bounce(ball, { x: paddle, y: PY, w: PW, h: PH }) && ball.vy < 0) {
-          const s = speedFor(level), a = Math.max(-1, Math.min(1, (ball.x - paddle - PW / 2) / (PW / 2))) * 1.05;
-          ball.vx = s * Math.sin(a); ball.vy = -s * Math.cos(a);       // where it lands sets the angle
+        const pw = width();
+        if (ball.vy > 0 && bounce(ball, { x: paddle, y: PY, w: pw, h: PH }) && ball.vy < 0) {
+          const a = Math.max(-1, Math.min(1, (ball.x - paddle - pw / 2) / (pw / 2))) * 1.05;
+          ball.vx = speed() * Math.sin(a); ball.vy = -speed() * Math.cos(a);       // where it lands sets the angle
+          if (effects.sticky) Object.assign(ball, { stuck: true, hold: HOLD, dx: ball.x - paddle, y: PY - R - 1, vx: 0, vy: 0 });
         }
         const hit = bricks.find(b => bounce(ball, b));
         if (hit) {
           hit.hp -= 1; score += 10;
-          if (!hit.hp) bricks = bricks.filter(b => b !== hit);
+          if (!hit.hp) {
+            bricks = bricks.filter(b => b !== hit);
+            if (hit.power) drops.push({ type: hit.power, x: hit.x + hit.w / 2, y: hit.y + hit.h });
+          }
           hud();
-          if (!bricks.length) { level += 1; bricks = layout(level); serve(); hud(); return; }
+          if (!bricks.length) { level += 1; bricks = layout(level); serve(); hud(); return true; }
         }
-        if (ball.y > H + R) {
-          lives -= 1; hud();
-          if (lives <= 0) gameOver(); else serve();
-          return;
-        }
+        if (ball.y > H + R) { balls = balls.filter(b => b !== ball); return false; }
       }
+      return false;
     }
 
     function frame(ts) {
@@ -171,13 +267,13 @@
     return {
       destroy() { state = 'gone'; root.cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', hidden); },
       _step: step, _pause: pause, _launch: launch,
-      _state: () => ({ state, score, lives, level, bricks, ball, paddle }),
-      _set: (s) => { if (s.bricks) bricks = s.bricks; if (s.ball) Object.assign(ball, s.ball); }
+      _state: () => ({ state, score, lives, level, bricks, ball: balls[0], balls, drops, effects, paddle, width: width() }),
+      _set: (s) => { if (s.bricks) bricks = s.bricks; if (s.ball) Object.assign(balls[0], s.ball); if (s.drops) drops = s.drops; }
     };
   }
 
   root.MQPlayzone.register({
     id: 'bricks', title: 'Break Bricks', icon: '🧱', desc: 'Bounce the ball and clear every brick.', players: 1,
-    mount, layout, speedFor, bounce
+    mount, layout, speedFor, bounce, powers: POWERS
   });
 })();

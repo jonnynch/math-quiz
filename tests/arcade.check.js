@@ -31,10 +31,41 @@ press('Play again');
 assert(b._state().lives === 3 && b._state().score === 0);
 b.destroy();
 
+// Break Bricks power-ups
+assert(!B.layout(1).some(x => x.power) && B.layout(2).some(x => x.power));
+const q = B.mount(host, {});
+press('Start');
+q._launch();
+const far = () => ({ x: 4, y: 40, w: 45, h: 18, hp: 3 });
+const aim = () => q._set({ ball: { x: 120, y: 130, vx: 0, vy: -300, stuck: false } });
+q._set({ bricks: [{ x: 100, y: 100, w: 45, h: 18, hp: 1, power: 'wide' }, far()] });
+aim(); q._step(0.05);
+assert(q._state().drops[0].type === 'wide', 'special brick drops');
+const grab = (type) => { q._set({ ball: { x: 200, y: 250, vx: 0, vy: -10, stuck: false }, drops: [{ type, x: q._state().paddle + 40, y: 460 }] }); q._step(0.02); };
+grab('wide');
+assert(q._state().width > 80 && !q._state().drops.length, 'caught');
+q._pause(); q._step(20); press('Resume');
+assert(q._state().effects.wide > 11, 'pause freezes the timer');
+for (let i = 0; i < 13; i++) { q._set({ ball: { y: 250, vy: -10 } }); q._step(1); }
+assert(q._state().width === 80 && !q._state().effects.wide, 'expires');
+grab('slow');
+assert(Math.abs(Math.hypot(q._state().ball.vx, q._state().ball.vy) - B.speedFor(1) * 0.7) < 1, 'slow');
+grab('life'); grab('multi'); grab('multi');
+assert(q._state().lives === 4 && q._state().balls.length === 3, 'extra life, three balls at most');
+q._set({ ball: { x: 20, y: 505, vy: 300 } }); q._step(0.01);
+assert(q._state().lives === 4 && q._state().balls.length === 2, 'losing one of several balls is free');
+grab('sticky');
+q._set({ ball: { x: q._state().paddle + 30, y: 455, vx: 0, vy: 200 } }); q._step(0.02);
+assert(q._state().ball.stuck, 'caught by sticky paddle');
+q._launch();
+assert(!q._state().ball.stuck && q._state().ball.vy < 0);
+q.destroy();
+
 // Math and Dash
 const D = w.MQPlayzone.game('dash');
 const r = (type, n, s) => D.apply({ type, n }, s);
 assert.deepStrictEqual([r('+', 20, 50), r('-', 50, 30), r('×', 3, 20), r('÷', 2, 25), r('%', 25, 80), r('%', -50, 40), r('×', 3, 900)], [70, 0, 60, 13, 100, 20, 999]);
+assert(['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult'].every(l => D.gateSeconds(l, 0) <= 5 && D.gateSeconds(l, 600) >= 2));
 assert(D.drainRate('grade3', 90) > D.drainRate('grade3', 10) && D.gateSeconds('grade3', 90) < D.gateSeconds('grade3', 0));
 assert.strictEqual(D.levelFor({ schoolGrade: 4, lastSetup: { difficulty: 'age4' } }), 'grade4');
 assert.strictEqual(D.levelFor({ schoolGrade: null, lastSetup: { difficulty: 'toddler' } }), 'toddler');
@@ -48,8 +79,19 @@ for (let i = 0; i < 500; i++) {
 }
 const d = D.mount(host, {});
 press('Start');
-d._choose(1);
-assert(d._state().side === 1);
+const lanes = host.querySelectorAll('.pz-lane');
+assert(lanes.length === 2 && !host.querySelector('.pz-choice, .pz-meter') && host.querySelector('.pz-robot .pz-stamina').textContent === '100');
+const tap = (i) => lanes[i].dispatchEvent(new w.Event('pointerdown', { bubbles: true, cancelable: true }));
+tap(1); tap(0);
+assert(d._state().side === 1 && d._state().chosen, 'first pick is locked in');
+const op = d._state().pair[1];
+let held = d._state().stamina;
+while (!d._state().count) { held = d._state().stamina; d._step(0.05); }
+assert.strictEqual(d._state().stamina, D.apply(op, held - D.drainRate('grade1', d._state().t) * 0.05), 'picked gate applied');
+assert(!d._state().chosen && d._state().t < 2, 'sprints, then accepts a new pick');
+assert.strictEqual(host.querySelector('.pz-stamina').textContent, String(Math.ceil(d._state().stamina)));
+lanes[0].click();
+assert(d._state().side === 0, 'keyboard or mouse click');
 d._pause();
 const before = d._state().stamina;
 d._step(5);
