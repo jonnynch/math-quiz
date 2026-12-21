@@ -119,6 +119,16 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   change($('profile2'),leoId);
   ok([...$('profile1').options].find(o=>o.value===leoId).disabled===true,'Player 1 cannot pick the profile Player 2 chose');
   ok([...$('profile2').options].find(o=>o.value===mia().id).disabled===true,'Player 2 cannot pick the profile Player 1 chose');
+  // ---- switching back to Solo drops the 1 vs 1 exclusion; repeated switching keeps working
+  const opt1=id=>[...$('profile1').options].find(o=>o.value===id);
+  for(let i=0;i<2;i++){
+    click(d.querySelector('[data-mode=solo]'));
+    ok(opt1(leoId).disabled===false&&$('profile2').value==='','Solo: the profile chosen for Player 2 in 1 vs 1 is selectable again (round '+(i+1)+')');
+    ok(w.MQStore.getProfiles().length>=2&&w.MQStore.getProfile(leoId)&&w.MQStore.getProfile(mia().id),'profiles are untouched by the mode switch');
+    click(d.querySelector('[data-mode=versus]'));
+    change($('profile2'),leoId);
+    ok(opt1(leoId).disabled===true,'1 vs 1 still blocks the same profile for both players (round '+(i+1)+')');
+  }
   change($('difficulty2'),'grade3'); change($('difficulty1'),'grade3');
   w.MQTrophies.TARGETS.grade3={bronze:1,silver:1,gold:2}; // tiny targets so unlocking can be seen in this test
   click(d.querySelector('[data-length=timed]')); $('duration').innerHTML='<option value="1" selected>1</option>';

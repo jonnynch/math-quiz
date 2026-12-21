@@ -25,6 +25,13 @@
       return select && select.value ? Store.getProfile(select.value) : null;
     },
 
+    // Solo has no Player 2: clear that selection so Player 1 is not blocked from a profile chosen in a previous 1 vs 1 game.
+    resetPlayerTwo() {
+      const select = $('profile2');
+      if (select) select.value = '';
+      syncDuplicates();
+    },
+
     refreshProfileSelects() {
       [1, 2].forEach(n => {
         const select = $('profile' + n);

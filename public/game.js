@@ -92,6 +92,7 @@
       button.setAttribute('aria-pressed', String(selected));
     });
     playerTwoConfig.classList.toggle('hidden', mode !== 'versus');
+    if (mode !== 'versus') Menus.resetPlayerTwo();
     refreshPractice();
   }
 
