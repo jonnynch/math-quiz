@@ -959,11 +959,11 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
 .pz-arcade .pz-over { left: 5%; right: 5%; top: 8%; color: #172554; }
 .pz-arcade .pz-over select { display: block; width: 100%; margin: 0 0 10px; }
 .pz-bricks-stage, .pz-dash-stage { position: relative; }
-.pz-bricks-stage { width: min(100%, max(260px, calc((var(--app-h) - 220px) * .8))); margin: 0 auto; }
+.pz-bricks-stage { width: min(100%, max(260px, calc((var(--app-h) - 310px) * .8))); margin: 0 auto; }
 .pz-bricks-canvas { display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 18px; background: #172554; touch-action: none; }
 .pz-dash-stage { min-height: 360px; touch-action: manipulation; }
 .pz-road { position: relative; overflow: hidden; height: clamp(300px, calc(var(--app-h) - 240px), 600px); border-radius: 22px; background: #6d28d9; }
-.pz-lane { position: absolute; top: 0; bottom: 0; width: 50%; padding: 0; border: 4px solid transparent; font: inherit; color: #172554; background: repeating-linear-gradient(#6d28d9 0 30px, #7c3aed 30px 60px); touch-action: none; cursor: pointer; }
+.pz-lane { position: absolute; top: 0; bottom: 0; width: 50%; padding: 0; border: 4px solid transparent; font: inherit; color: #172554; background: repeating-linear-gradient(#6d28d9 0 60px, #7c3aed 60px 120px); touch-action: none; cursor: pointer; }
 .pz-lane-0 { left: 0; border-radius: 22px 0 0 22px; border-right: 2px dashed #fde047; }
 .pz-lane-1 { right: 0; border-radius: 0 22px 22px 0; border-left: 2px dashed #fde047; }
 .pz-lane[aria-pressed="true"] { box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .5); }
@@ -988,3 +988,12 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
 .pz-levels button { min-height: 48px; font: inherit; font-weight: 900; color: #172554; border: 3px solid #2563eb; border-radius: 12px; background: #fff; touch-action: manipulation; }
 .pz-levels .pz-level-done { border-color: #16a34a; background: #dcfce7; }
 .pz-levels .pz-level-locked { border-color: #cbd5e1; background: #f1f5f9; color: #64748b; }
+
+.pz-bricks .pz-bar strong { flex: 1 0 100%; text-align: center; }
+.pz-effects { height: 32px; line-height: 32px; overflow: hidden; white-space: pre; text-align: center; font-weight: 900; border-radius: 10px; background: #e2e8f0; color: #172554; font-variant-numeric: tabular-nums; }
+.pz-bricks-stage { width: 100%; }
+.pz-bricks-canvas, .pz-pad { width: min(100%, max(260px, calc((var(--app-h) - 310px) * .8))); margin: 0 auto; }
+.pz-pad { height: 76px; line-height: 76px; text-align: center; white-space: nowrap; font-weight: 800; color: #475569; border: 2px dashed #94a3b8; border-radius: 0 0 18px 18px; }
+.pz-bricks-stage, .pz-bricks-canvas, .pz-pad { touch-action: none; }
+.pz-bricks-stage .pz-over { touch-action: auto; }
+.pz-bricks-stage:has(.pz-over:not(.hidden)) { touch-action: auto; }

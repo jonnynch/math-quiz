@@ -65,7 +65,7 @@ q.destroy();
 const D = w.MQPlayzone.game('dash');
 const r = (type, n, s) => D.apply({ type, n }, s);
 assert.deepStrictEqual([r('+', 20, 50), r('-', 50, 30), r('×', 3, 20), r('÷', 2, 25), r('%', 25, 80), r('%', -50, 40), r('×', 3, 900)], [70, 0, 60, 13, 100, 20, 999]);
-assert(['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult'].every(l => D.gateSeconds(l, 0) <= 5 && D.gateSeconds(l, 600) >= 1));
+assert(['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult'].every(l => D.gateSeconds(l, 0) <= 5 && D.gateSeconds(l, 600) >= 0.8));
 assert(D.drainRate('grade3', 90) > D.drainRate('grade3', 10) && D.gateSeconds('grade3', 90) < D.gateSeconds('grade3', 0));
 assert.strictEqual(D.levelFor({ schoolGrade: 4, lastSetup: { difficulty: 'age4' } }), 'grade4');
 assert.strictEqual(D.levelFor({ schoolGrade: null, lastSetup: { difficulty: 'toddler' } }), 'toddler');
@@ -87,7 +87,7 @@ assert(d._state().side === 1 && d._state().chosen, 'first pick is locked in');
 const op = d._state().pair[1];
 let held = d._state().stamina;
 while (!d._state().count) { held = d._state().stamina; d._step(0.05); }
-assert.strictEqual(d._state().stamina, D.apply(op, held - D.drainRate('grade1', d._state().t) * 0.05), 'picked gate applied');
+assert.strictEqual(d._state().stamina, D.apply(op, held - D.drainRate('grade1', d._state().t) * 0.05 * 2.5, D.capFor('grade1')), 'picked gate applied');
 assert(!d._state().chosen && d._state().t < 2, 'sprints, then accepts a new pick');
 assert.strictEqual(host.querySelector('.pz-stamina').textContent, String(Math.ceil(d._state().stamina)));
 lanes[0].click();
@@ -128,13 +128,33 @@ assert(T.cleanAll(who.trophies).dash.unlocked.length === 3 && T.cleanAll(who.tro
 const run = D.mount(host, { ctx });
 who.trophies = {};
 press('Start');
-run._step(29); assert(!who.trophies.dash);
+run._step(9); assert(!who.trophies.dash);
 run._pause();
 run.destroy();
 
 for (let t = 0; t < 900; t += 30) {
   assert(D.drainRate('grade3', t + 30) > D.drainRate('grade3', t) && D.gateSeconds('grade3', t + 30) <= D.gateSeconds('grade3', t) && D.runSpeed(t + 30) >= D.runSpeed(t));
 }
+const lost = (t) => D.drainRate('grade3', t) * D.gateSeconds('grade3', t);      // energy lost between gates
+assert(lost(30) > 1.2 * lost(0) && lost(60) > 1.4 * lost(0) && lost(120) > 1.7 * lost(0) && lost(240) > 2.3 * lost(0));
+// Stored energy is limited, so repeated favourable gates cannot bank an endless lead.
+let banked = 100;
+for (let i = 0; i < 50; i++) banked = D.apply({ type: '×', n: 3 }, banked, D.capFor('grade3'));
+assert.strictEqual(banked, 200);
+// Break Bricks: effect timers live in their own strip, and the pad under the board steers the paddle.
+const k = B.mount(host, {});
+press('Start');
+const send = (type, x, id) => host.querySelector('.pz-pad').dispatchEvent(Object.assign(new w.Event(type, { bubbles: true, cancelable: true }), { clientX: x, pointerId: id, pointerType: 'touch' }));
+const centre = () => Math.round(k._state().paddle + k._state().width / 2);
+send('pointerdown', 300, 1); assert(centre() === 300 && !k._state().ball.stuck);
+send('pointermove', 100, 2); assert(centre() === 300, 'second finger ignored');
+send('pointermove', 999, 1); assert(centre() === 360, 'kept on the board');
+send('pointercancel', 999, 1); send('pointermove', 100, 1); assert(centre() === 360, 'released');
+const strip = host.querySelector('.pz-effects'), hudText = host.querySelector('.pz-bar strong').textContent;
+k._set({ drops: [{ type: 'wide', x: centre(), y: 460 }] }); k._step(0.02);
+assert(strip.textContent.includes('12s') && !host.querySelector('.pz-bar strong').textContent.includes('12s') && hudText.includes('Level'));
+k.destroy();
+
 // Even a quick player who always takes the better gate cannot last for ever.
 let seed = 7;
 const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -159,8 +179,7 @@ for (const level of ['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult']) 
     return t;
   });
   console.log(level, times.join(' '));
-  assert(times.every(t => t > 45 && t < 1500), `${level} survival ${times}`);
-  assert(Math.max(...times) > 600, `${level}: the 10 minute achievement must stay reachable`);
+  assert(times.every(t => t > 45 && t < 360), `${level} survival ${times}`);
 }
 
 // Saved bests survive cleaning

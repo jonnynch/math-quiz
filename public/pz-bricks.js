@@ -60,10 +60,12 @@
   function mount(host, options) {
     const ctx = (options && options.ctx) || null;
     const player = ctx ? ctx.profiles().find(p => p.id === ctx.defaults[0]) || null : null;
-    const game = el('div', 'pz-arcade'), bar = el('div', 'pz-bar'), stats = el('strong'), stage = el('div', 'pz-bricks-stage');
+    const game = el('div', 'pz-arcade pz-bricks'), bar = el('div', 'pz-bar'), stats = el('strong'), stage = el('div', 'pz-bricks-stage');
     const canvas = el('canvas', 'pz-bricks-canvas'), over = el('div', 'pz-over');
     canvas.width = W * 2; canvas.height = H * 2;
     canvas.setAttribute('aria-label', 'Break Bricks board. Drag to move the paddle.');
+    // Fixed-height strip for effect timers, and a finger pad under the board so a hand never hides the paddle.
+    const status = el('div', 'pz-effects'), pad = el('div', 'pz-pad', '👆 Slide here to move ↔');
     const g = canvas.getContext('2d');
     if (g) g.scale(2, 2);
     const pauseBtn = button('⏸ Pause', 'secondary-button', () => pause());
@@ -74,8 +76,8 @@
     let flashTimer = 0;
     // Highest level completed: saved with the profile's trophies; a guest keeps it only while the game is open.
     let done = (player && player.trophies && player.trophies.bricks && player.trophies.bricks.level) || 0;
-    stage.append(canvas, flashText, over);
-    game.append(bar, stage);
+    stage.append(canvas, pad, flashText, over);
+    game.append(bar, status, stage);
     host.innerHTML = '';
     host.append(game);
 
@@ -93,7 +95,8 @@
     const launch = () => { if (state === 'playing') balls.filter(b => b.stuck).forEach(release); };
     const hud = () => {
       const active = Object.keys(effects).map(k => `${POWERS[k].mark} ${Math.ceil(effects[k])}s`).join('  ');
-      stats.textContent = `⭐ ${score}  ❤️ ${lives}  Level ${level}${active ? `  ${active}` : ''}`;
+      stats.textContent = `⭐ ${score}  ❤️ ${lives}  Level ${level}`;
+      status.textContent = active || 'No power-up active';
     };
     // Keeps the paddle on the board and carries any caught ball with it.
     function settle(x) {
@@ -266,30 +269,40 @@
       if (!(n >= 1 && n <= done + 1)) return;
       const problem = ctx ? ctx.begin() : '';
       if (problem) { panel('Break Bricks', problem, 'Try again', () => start(n)); return; }
+      pointer = null;
       score = 0; lives = LIVES; level = n; bricks = layout(n); serve(); hud(); run(); draw();
     }
     function pause() {
       if (state !== 'playing') return;
-      state = 'paused'; pauseBtn.disabled = true;
+      state = 'paused'; pauseBtn.disabled = true; pointer = null;
       root.cancelAnimationFrame(raf);
       panel('Paused', 'Your game is waiting.', 'Resume', run);
     }
     function gameOver() {
-      state = 'over'; pauseBtn.disabled = true;
+      state = 'over'; pauseBtn.disabled = true; pointer = null;
       root.cancelAnimationFrame(raf);
       const record = ctx && player ? ctx.record(player, 'bricks', score) : null;
       if (ctx) ctx.end('over');
       panel('Game over', `Score ${score}, level ${level}.${record && record.isNew ? ' New personal best!' : record ? ` Best ${record.best}.` : ''}`, 'Play again', () => start(level));
     }
 
+    // The whole stage (board, finger pad and side margins) steers the paddle; only the horizontal position counts.
+    let pointer = null;
     const at = (e) => { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) * W / (r.width || W); };
-    canvas.addEventListener('pointerdown', (e) => {
+    const onPanel = (e) => over.contains(e.target);                      // buttons and the level list work as usual
+    stage.addEventListener('pointerdown', (e) => {
+      if (onPanel(e) || pointer !== null || state !== 'playing') return;   // a second finger is ignored
       e.preventDefault();
-      if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+      pointer = e.pointerId;
+      if (stage.setPointerCapture) stage.setPointerCapture(e.pointerId);
       move(at(e)); launch(); draw();
     });
-    canvas.addEventListener('pointermove', (e) => move(at(e)));          // mouse hover and finger drag
-    canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    stage.addEventListener('pointermove', (e) => {
+      if (pointer === null ? e.pointerType === 'mouse' : e.pointerId === pointer) move(at(e));
+    });
+    const lift = (e) => { if (e.pointerId === pointer) pointer = null; };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => stage.addEventListener(type, lift));
+    stage.addEventListener('touchmove', (e) => { if (!onPanel(e)) e.preventDefault(); }, { passive: false });
     const hidden = () => { if (document.visibilityState === 'hidden') pause(); };
     document.addEventListener('visibilitychange', hidden);
 

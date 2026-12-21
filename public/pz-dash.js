@@ -6,8 +6,8 @@
 
   // start stamina, drain per second, seconds to read a gate (first value at the start, `fast` is the quickest), numbers.
   const TIERS = {
-    toddler: { start: 20, drain: 0.6, gate: 5,   fast: 3.8, add: [1, 2, 3, 5], sub: [1, 2, 3] },
-    young:   { start: 50, drain: 1.8, gate: 4.5, fast: 3.2, add: [5, 10, 20],  sub: [2, 5, 10] },
+    toddler: { start: 20, drain: 0.35, gate: 5,   fast: 3.8, add: [1, 2, 3, 5], sub: [1, 2, 3] },
+    young:   { start: 50, drain: 1.3, gate: 4.5, fast: 3.2, add: [5, 10, 20],  sub: [2, 5, 10] },
     early:   { start: 100, drain: 3.5, gate: 4,   fast: 2.6, add: [10, 20, 30, 50], sub: [10, 20, 30] },
     middle:  { start: 100, drain: 4.2, gate: 3.8, fast: 2.6, add: [20, 50, 100], sub: [10, 30, 50] },
     upper:   { start: 100, drain: 4.2, gate: 4,   fast: 2.8, add: [20, 50, 100], sub: [10, 30, 50] },
@@ -24,11 +24,11 @@
   // The school grade wins; otherwise the level last played (this is where the age levels live).
   const levelFor = (p) => p && p.schoolGrade ? `grade${p.schoolGrade}` : (p && p.lastSetup && p.lastSetup.difficulty) || 'grade1';
 
-  const drainRate = (level, t) => TIERS[tierOf(level)].drain * (1 + t / 220 + (t / 500) ** 2);
-  const gateSeconds = (level, t) => Math.max(1, TIERS[tierOf(level)].gate / (1 + t / 200));
+  const drainRate = (level, t) => TIERS[tierOf(level)].drain * (1 + t / 60 + (t / 160) ** 2);
+  const gateSeconds = (level, t) => Math.max(0.8, TIERS[tierOf(level)].gate / (1 + t / 120));
   // A limit on stored energy, so the ever-rising drain always wins in the end.
-  const capFor = (level) => TIERS[tierOf(level)].start * 3;
-  const runSpeed = (t) => Math.min(900, 230 * (1 + t / 100));          // lane stripes, px per second
+  const capFor = (level) => TIERS[tierOf(level)].start * 2;
+  const runSpeed = (t) => Math.min(2400, 230 * (1 + t / 60));          // lane stripes, px per second
 
   // Whole numbers only: halves and percentages are rounded, and the gate shows the result before it is taken.
   function apply(op, stamina, cap) {
@@ -60,9 +60,9 @@
   function gates(level, t, rng, wasBad) {
     const { good, bad } = pool(level, t);
     const pick = (list) => list[Math.floor(rng() * list.length) % list.length];
-    const bothBad = !wasBad && level !== 'toddler' && t >= 20 && rng() < Math.min(0.3, 0.05 + t / 1200);
+    const bothBad = !wasBad && level !== 'toddler' && t >= 20 && rng() < Math.min(0.4, 0.05 + t / 600);
     const a = pick(bothBad ? bad : good);
-    let b = pick(bothBad || rng() < 0.75 ? bad : good);
+    let b = pick(bothBad || rng() < Math.min(0.95, 0.75 + t / 600) ? bad : good);
     if (label(a) === label(b)) b = pick(bad.filter(o => label(o) !== label(a)));
     return rng() < 0.5 ? [a, b] : [b, a];
   }
@@ -148,9 +148,10 @@
         const won = ctx.trophies(player, Math.floor(t), 'dash');
         if (won.length) { flashText.textContent = won.map(m => `🏆 ${m.name}!`).join(' '); flashText.className = 'pz-flash up'; flashTime = 2.5; }
       }
-      offset = (offset + runSpeed(t) * dt) % 60;
+      offset = (offset + runSpeed(t) * dt) % 120;
       lanes.forEach(l => { l.style.backgroundPositionY = `${offset.toFixed(1)}px`; });
-      stamina = Math.max(0, stamina - drainRate(level, t) * dt);
+      // Sprinting costs extra in proportion, so picking early cannot squeeze in more gains per unit of energy.
+      stamina = Math.max(0, stamina - drainRate(level, t) * dt * (chosen && progress < 1 ? BOOST : 1));
       if (stamina > 0) {
         since += dt;
         // The first gate comes sooner; percentages, × and ÷ get a little longer to work out.
