@@ -85,13 +85,12 @@
     const pop = el('div', 'pz-pop'), over = el('div', 'pz-over'), stage = el('div', 'pz-dash-stage');
     pop.setAttribute('role', 'status');
     const gateEls = [0, 1].map(i => el('div', `pz-gate pz-gate-${i}`));
-    const results = [0, 1].map(() => el('span', 'pz-result'));
     const lanes = [0, 1].map(i => {                                  // each whole lane is one touch target
       const b = el('button', `pz-lane pz-lane-${i}`);
       b.type = 'button';
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); choose(i); });
       b.addEventListener('click', (e) => { if (!e.detail) choose(i); });   // keyboard
-      b.append(gateEls[i], results[i]);
+      b.append(gateEls[i]);
       return b;
     });
     const pauseBtn = button('⏸ Pause', 'secondary-button', () => pause());
@@ -120,8 +119,7 @@
       pair.forEach((op, i) => {
         gateEls[i].textContent = label(op);
         gateEls[i].style.top = `calc(8px + (100% - 230px) * ${Math.min(1, progress).toFixed(3)})`;
-        results[i].textContent = `→ ${apply(op, stamina, capFor(level))}`;
-        lanes[i].setAttribute('aria-label', `${i ? 'Right' : 'Left'} lane: ${label(op)}, energy becomes ${apply(op, stamina, capFor(level))}`);
+        lanes[i].setAttribute('aria-label', `${i ? 'Right' : 'Left'} lane: ${label(op)}`);
         lanes[i].setAttribute('aria-pressed', String(side === i));
         lanes[i].classList.toggle('locked', chosen);
       });

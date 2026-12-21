@@ -82,7 +82,14 @@ press('Start');
 const lanes = host.querySelectorAll('.pz-lane');
 assert(lanes.length === 2 && !host.querySelector('.pz-choice, .pz-meter') && host.querySelector('.pz-robot .pz-stamina').textContent === '100');
 const tap = (i) => lanes[i].dispatchEvent(new w.Event('pointerdown', { bubbles: true, cancelable: true }));
+// No projected result before a pick: each lane shows and announces only its operation.
+const hidden = () => [...lanes].forEach((l, i) => {
+  const gate = l.querySelector('.pz-gate').textContent;
+  assert(l.textContent === gate && /^[+−×÷]\d+%?$/.test(gate) && l.getAttribute('aria-label') === `${i ? 'Right' : 'Left'} lane: ${gate}`, l.getAttribute('aria-label'));
+});
+hidden();
 tap(1); tap(0);
+hidden();
 assert(d._state().side === 1 && d._state().chosen, 'first pick is locked in');
 const op = d._state().pair[1];
 let held = d._state().stamina;
@@ -92,6 +99,11 @@ assert(!d._state().chosen && d._state().t < 2, 'sprints, then accepts a new pick
 assert.strictEqual(host.querySelector('.pz-stamina').textContent, String(Math.ceil(d._state().stamina)));
 lanes[0].click();
 assert(d._state().side === 0, 'keyboard or mouse click');
+const left = d._state().pair[0];
+while (d._state().count < 2) { held = d._state().stamina; d._step(0.05); }
+const sprint = held - D.drainRate('grade1', d._state().t) * 0.05 * 2.5;
+assert.strictEqual(d._state().stamina, D.apply(left, sprint, D.capFor('grade1')), 'left gate applied');
+assert.strictEqual(host.querySelector('.pz-stamina').textContent, String(Math.ceil(d._state().stamina)));
 d._pause();
 const before = d._state().stamina;
 d._step(5);
