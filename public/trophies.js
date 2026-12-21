@@ -84,7 +84,6 @@
     { id: 'level10', icon: '🥈', name: 'Mole Catcher', field: 'level', target: 10, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
     { id: 'level15', icon: '🥇', name: 'Mole Master', field: 'level', target: 15, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
     { id: 'level20', icon: '🏅', name: 'Mole Champion', field: 'level', target: 20, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
-    { id: 'level25', icon: '🏆', name: 'Whack Legend', field: 'level', target: 25, describe: (n) => `Reach Level ${n} in Whack-a-Mole.` },
     { id: 'score50', icon: '🔨', name: 'Mole Whacker', field: 'score', target: 50, describe: (n) => `Score ${n} points in one game.` },
     { id: 'score100', icon: '🔨', name: 'Mole Basher', field: 'score', target: 100, describe: (n) => `Score ${n} points in one game.` },
     { id: 'score150', icon: '🔨', name: 'Mole Smasher', field: 'score', target: 150, describe: (n) => `Score ${n} points in one game.` },
@@ -92,7 +91,7 @@
   ];
   // Trophies from earlier versions that no longer exist keep their owner's progress: the retired id counts as the
   // closest new one, and any trophy below an unlocked one in the same field is unlocked too (so nothing is lost).
-  const WHACK_RETIRED = { level40: 'level25', score250: 'score200' };
+  const WHACK_RETIRED = { level25: 'level20', level40: 'level20', score250: 'score200' };
   const WHACK_FIELDS = ['level', 'score'];
 
   function cleanWhack(raw) {
@@ -168,6 +167,37 @@
       return { tier: t, target: t.target, value: unlocked ? t.target : Math.min(total, t.target), unlocked, description: t.describe(t.target) };
     });
   }
+  // ---------- Break Bricks (highest level completed) and Math and Dash (longest survival, seconds) ----------
+  const trophy = (field, icon, describe) => ([target, name]) => ({ id: `${field}${target}`, icon, name, field, target, describe: () => describe(target) });
+  const ARCADE = {
+    bricks: { title: '🧱 Break Bricks', field: 'level', list: [[1, 'First Break'], [3, 'Brick Beginner'], [5, 'Brick Buster'], [10, 'Brick Expert'], [15, 'Brick Master'], [20, 'Brick Champion'], [30, 'Brick Legend']]
+      .map(trophy('level', '🧱', n => `Complete level ${n} in Break Bricks.`)) },
+    dash: { title: '🤖 Math and Dash', field: 'time', list: [[30, 'First Run'], [60, 'Robot Runner'], [120, 'Energy Saver'], [180, 'Dash Expert'], [300, 'Robot Champion'], [600, 'Ultimate Survivor']]
+      .map(trophy('time', '🤖', n => `Survive ${n < 60 ? `${n} seconds` : n === 60 ? '1 minute' : `${n / 60} minutes`} in Math and Dash.`)) }
+  };
+  function cleanArcade(key, raw) {
+    const g = ARCADE[key], r = raw && typeof raw === 'object' ? raw : {};
+    const ids = Array.isArray(r.unlocked) ? r.unlocked : [];
+    return { [g.field]: count(r[g.field]), unlocked: g.list.map(t => t.id).filter(id => ids.includes(id)) };
+  }
+  // Keeps the best value and returns the trophies newly unlocked by it (each only once).
+  function recordArcade(profile, key, value) {
+    if (!profile || !ARCADE[key]) return [];
+    if (!profile.trophies || typeof profile.trophies !== 'object') profile.trophies = {};
+    const g = ARCADE[key], p = profile.trophies[key] = cleanArcade(key, profile.trophies[key]);
+    p[g.field] = Math.max(p[g.field], count(value));
+    const won = g.list.filter(t => !p.unlocked.includes(t.id) && p[g.field] >= t.target);
+    won.forEach(t => p.unlocked.push(t.id));
+    return won;
+  }
+  function arcadeProgress(profile, key) {
+    const g = ARCADE[key], p = cleanArcade(key, profile && profile.trophies && profile.trophies[key]);
+    return g.list.map(t => {
+      const unlocked = p.unlocked.includes(t.id);
+      return { tier: t, target: t.target, value: unlocked ? t.target : Math.min(p[g.field], t.target), unlocked, description: t.describe() };
+    });
+  }
+
   const MAX_COUNT = 1000000;
 
   const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), MAX_COUNT) : 0);
@@ -199,6 +229,7 @@
     if (raw[BALLOON_KEY] && typeof raw[BALLOON_KEY] === 'object') out[BALLOON_KEY] = cleanBalloon(raw[BALLOON_KEY]);
     if (raw[WHACK_KEY] && typeof raw[WHACK_KEY] === 'object') out[WHACK_KEY] = cleanWhack(raw[WHACK_KEY]);
     if (raw[STICKER_KEY] && typeof raw[STICKER_KEY] === 'object') out[STICKER_KEY] = cleanStickers(raw[STICKER_KEY]);
+    Object.keys(ARCADE).forEach(k => { if (raw[k] && typeof raw[k] === 'object') out[k] = cleanArcade(k, raw[k]); });
     return out;
   }
 
@@ -248,10 +279,11 @@
     return LEVELS.reduce((sum, level) => sum + progressFor(profile, level).filter(t => t.unlocked).length, 0)
       + balloonProgress(profile).filter(t => t.unlocked).length
       + whackProgress(profile).filter(t => t.unlocked).length
-      + stickerProgress(profile).filter(t => t.unlocked).length;
+      + stickerProgress(profile).filter(t => t.unlocked).length
+      + Object.keys(ARCADE).reduce((sum, k) => sum + arcadeProgress(profile, k).filter(t => t.unlocked).length, 0);
   }
 
-  const api = { BALLOON_TROPHIES, recordBalloon, balloonProgress, WHACK_TROPHIES, recordWhack, whackProgress, STICKER_TROPHIES, recordStickers, stickerProgress, TARGETS, TIERS, LEVELS, emptyProgress, cleanProgress, cleanAll, record, resetStreak, progressFor, unlockedCount };
+  const api = { ARCADE, recordArcade, arcadeProgress, BALLOON_TROPHIES, recordBalloon, balloonProgress, WHACK_TROPHIES, recordWhack, whackProgress, STICKER_TROPHIES, recordStickers, stickerProgress, TARGETS, TIERS, LEVELS, emptyProgress, cleanProgress, cleanAll, record, resetStreak, progressFor, unlockedCount };
   root.MQTrophies = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -67,9 +67,14 @@
     const g = canvas.getContext('2d');
     if (g) g.scale(2, 2);
     const pauseBtn = button('⏸ Pause', 'secondary-button', () => pause());
-    const restartBtn = button('↻ Restart', 'secondary-button', () => start());
-    bar.append(stats, pauseBtn, restartBtn);
-    stage.append(canvas, over);
+    const restartBtn = button('↻ Restart', 'secondary-button', () => start(level));
+    const levelsBtn = button('☰ Levels', 'secondary-button', () => menu());
+    bar.append(stats, pauseBtn, restartBtn, levelsBtn);
+    const flashText = el('div', 'pz-flash hidden');
+    let flashTimer = 0;
+    // Highest level completed: saved with the profile's trophies; a guest keeps it only while the game is open.
+    let done = (player && player.trophies && player.trophies.bricks && player.trophies.bricks.level) || 0;
+    stage.append(canvas, flashText, over);
     game.append(bar, stage);
     host.innerHTML = '';
     host.append(game);
@@ -209,7 +214,7 @@
             if (hit.power) drops.push({ type: hit.power, x: hit.x + hit.w / 2, y: hit.y + hit.h });
           }
           hud();
-          if (!bricks.length) { level += 1; bricks = layout(level); serve(); hud(); return true; }
+          if (!bricks.length) { complete(level); level += 1; bricks = layout(level); serve(); hud(); return true; }
         }
         if (ball.y > H + R) { balls = balls.filter(b => b !== ball); return false; }
       }
@@ -231,10 +236,37 @@
       root.cancelAnimationFrame(raf);                                  // never two loops
       raf = root.requestAnimationFrame(frame);
     }
-    function start() {
+    // Level picker: completed ✓, unlocked (the next one) and locked 🔒.
+    function menu() {
+      if (state === 'playing') state = 'paused';
+      root.cancelAnimationFrame(raf);
+      const resume = state === 'paused';
+      panel('Break Bricks', 'Drag to move the paddle. Tap to launch. Pick a level.', `Start level ${done + 1}`, () => start(done + 1));
+      if (resume) over.append(button('Resume', 'secondary-button', run));
+      const grid = el('div', 'pz-levels');
+      for (let n = 1; n <= Math.max(30, Math.ceil((done + 2) / 10) * 10); n++) {
+        const kind = n <= done ? 'done' : n === done + 1 ? 'open' : 'locked';
+        const b = button(kind === 'done' ? `${n} ✓` : kind === 'locked' ? `${n} 🔒` : String(n), `pz-level-${kind}`, () => start(n));
+        b.disabled = kind === 'locked';
+        b.setAttribute('aria-label', `Level ${n}, ${kind === 'done' ? 'completed' : kind === 'open' ? 'unlocked' : 'locked'}`);
+        grid.append(b);
+      }
+      over.append(grid);
+    }
+    function complete(n) {
+      done = Math.max(done, n);
+      const won = ctx && player ? ctx.trophies(player, n, 'bricks') : [];
+      if (!won.length) return;
+      flashText.textContent = won.map(t => `🏆 ${t.name}!`).join(' ');
+      flashText.className = 'pz-flash up';
+      root.clearTimeout(flashTimer);
+      flashTimer = root.setTimeout(() => flashText.classList.add('hidden'), 2000);
+    }
+    function start(n) {
+      if (!(n >= 1 && n <= done + 1)) return;
       const problem = ctx ? ctx.begin() : '';
-      if (problem) { panel('Break Bricks', problem, 'Try again', start); return; }
-      score = 0; lives = LIVES; level = 1; bricks = layout(1); serve(); hud(); run(); draw();
+      if (problem) { panel('Break Bricks', problem, 'Try again', () => start(n)); return; }
+      score = 0; lives = LIVES; level = n; bricks = layout(n); serve(); hud(); run(); draw();
     }
     function pause() {
       if (state !== 'playing') return;
@@ -247,7 +279,7 @@
       root.cancelAnimationFrame(raf);
       const record = ctx && player ? ctx.record(player, 'bricks', score) : null;
       if (ctx) ctx.end('over');
-      panel('Game over', `Score ${score}, level ${level}.${record && record.isNew ? ' New personal best!' : record ? ` Best ${record.best}.` : ''}`, 'Play again', start);
+      panel('Game over', `Score ${score}, level ${level}.${record && record.isNew ? ' New personal best!' : record ? ` Best ${record.best}.` : ''}`, 'Play again', () => start(level));
     }
 
     const at = (e) => { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) * W / (r.width || W); };
@@ -262,11 +294,11 @@
     document.addEventListener('visibilitychange', hidden);
 
     serve(); hud(); pauseBtn.disabled = true;
-    panel('Break Bricks', 'Drag to move the paddle. Tap to launch the ball.', 'Start', start);
+    menu();
 
     return {
-      destroy() { state = 'gone'; root.cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', hidden); },
-      _step: step, _pause: pause, _launch: launch,
+      destroy() { state = 'gone'; root.clearTimeout(flashTimer); root.cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', hidden); },
+      _step: step, _pause: pause, _launch: launch, _start: start, _done: () => done,
       _state: () => ({ state, score, lives, level, bricks, ball: balls[0], balls, drops, effects, paddle, width: width() }),
       _set: (s) => { if (s.bricks) bricks = s.bricks; if (s.ball) Object.assign(balls[0], s.ball); if (s.drops) drops = s.drops; }
     };

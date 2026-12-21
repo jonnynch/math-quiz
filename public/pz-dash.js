@@ -13,6 +13,8 @@
     upper:   { start: 100, drain: 4.2, gate: 4,   fast: 2.8, add: [20, 50, 100], sub: [10, 30, 50] },
     adult:   { start: 100, drain: 5,   gate: 3.5, fast: 2.3, add: [35, 75, 125], sub: [27, 45, 68] }
   };
+  // Extra, harder numbers that join after two minutes.
+  const HARD = { toddler: [[4], [4]], young: [[15], [15]], early: [[25, 35], [40, 50]], middle: [[75, 125], [70, 90]], upper: [[125, 150], [75, 90]], adult: [[148, 176], [86, 97]] };
   const BOOST = 2.5;                       // once a lane is picked the robot sprints to the gate
   const ARRIVE = 0.2;                      // seconds the robot needs to reach the picked lane
   const LEVELS = [['toddler', 'Age 2–3'], ['age4', 'Age 4'], ['age5', 'Age 5'], ['age6', 'Age 6'], ['grade1', 'Grade 1'], ['grade2', 'Grade 2'],
@@ -22,15 +24,18 @@
   // The school grade wins; otherwise the level last played (this is where the age levels live).
   const levelFor = (p) => p && p.schoolGrade ? `grade${p.schoolGrade}` : (p && p.lastSetup && p.lastSetup.difficulty) || 'grade1';
 
-  const drainRate = (level, t) => TIERS[tierOf(level)].drain * (1 + t / 40);
-  const gateSeconds = (level, t) => Math.max(TIERS[tierOf(level)].fast, TIERS[tierOf(level)].gate - t / 45);
+  const drainRate = (level, t) => TIERS[tierOf(level)].drain * (1 + t / 220 + (t / 500) ** 2);
+  const gateSeconds = (level, t) => Math.max(1, TIERS[tierOf(level)].gate / (1 + t / 200));
+  // A limit on stored energy, so the ever-rising drain always wins in the end.
+  const capFor = (level) => TIERS[tierOf(level)].start * 3;
+  const runSpeed = (t) => Math.min(900, 230 * (1 + t / 100));          // lane stripes, px per second
 
   // Whole numbers only: halves and percentages are rounded, and the gate shows the result before it is taken.
-  function apply(op, stamina) {
+  function apply(op, stamina, cap) {
     const s = Math.ceil(stamina), n = op.n;
     const out = op.type === '+' ? s + n : op.type === '-' ? s - n : op.type === '×' ? s * n : op.type === '÷' ? Math.ceil(s / n)
       : Math.round(s * (100 + n) / 100);
-    return Math.max(0, Math.min(MAX, out));
+    return Math.max(0, Math.min(cap || MAX, out));
   }
   const label = (op) => op.type === '%' ? `${op.n > 0 ? '+' : '−'}${Math.abs(op.n)}%` : `${op.type === '-' ? '−' : op.type}${op.n}`;
   const isBad = (op) => op.type === '-' || op.type === '÷' || (op.type === '%' && op.n < 0);
@@ -40,6 +45,7 @@
     const tier = tierOf(level), T = TIERS[tier], stage = Math.min(2, Math.floor(t / 30));
     const ops = (type, list) => list.map(n => ({ type, n }));
     const good = ops('+', stage ? T.add : T.add.slice(0, -1)), bad = ops('-', T.sub);
+    if (t >= 120) { good.push(...ops('+', HARD[tier][0])); bad.push(...ops('-', HARD[tier][1])); }
     const advanced = tier === 'middle' || tier === 'upper' || tier === 'adult';
     if (stage && (advanced || level === 'age6' || level === 'grade2')) good.push(...ops('×', advanced ? [2, 3] : [2]));
     if (advanced && stage) bad.push(...ops('÷', [2]));
@@ -54,7 +60,7 @@
   function gates(level, t, rng, wasBad) {
     const { good, bad } = pool(level, t);
     const pick = (list) => list[Math.floor(rng() * list.length) % list.length];
-    const bothBad = !wasBad && level !== 'toddler' && t >= 20 && rng() < 0.1;
+    const bothBad = !wasBad && level !== 'toddler' && t >= 20 && rng() < Math.min(0.3, 0.05 + t / 1200);
     const a = pick(bothBad ? bad : good);
     let b = pick(bothBad || rng() < 0.75 ? bad : good);
     if (label(a) === label(b)) b = pick(bad.filter(o => label(o) !== label(a)));
@@ -90,15 +96,17 @@
     });
     const pauseBtn = button('⏸ Pause', 'secondary-button', () => pause());
     const restartBtn = button('↻ Restart', 'secondary-button', () => start());
+    const flashText = el('div', 'pz-flash hidden');
     bar.append(timeText, pauseBtn, restartBtn);
     robot.append(face, staminaText);
     road.append(...lanes, robot, pop);
-    stage.append(road, over);
+    stage.append(road, flashText, over);
     game.append(bar, stage);
     host.innerHTML = '';
     host.append(game);
 
     let state = 'intro', stamina = TIERS[tierOf(level)].start, t = 0, progress = 0, side = 0, count = 0, wasBad = false;
+    let flashTime = 0, offset = 0;
     let pair = [], chosen = false, since = 0, raf = 0, last = 0;
 
     function paint() {
@@ -112,8 +120,8 @@
       pair.forEach((op, i) => {
         gateEls[i].textContent = label(op);
         gateEls[i].style.top = `calc(8px + (100% - 230px) * ${Math.min(1, progress).toFixed(3)})`;
-        results[i].textContent = `→ ${apply(op, stamina)}`;
-        lanes[i].setAttribute('aria-label', `${i ? 'Right' : 'Left'} lane: ${label(op)}, energy becomes ${apply(op, stamina)}`);
+        results[i].textContent = `→ ${apply(op, stamina, capFor(level))}`;
+        lanes[i].setAttribute('aria-label', `${i ? 'Right' : 'Left'} lane: ${label(op)}, energy becomes ${apply(op, stamina, capFor(level))}`);
         lanes[i].setAttribute('aria-pressed', String(side === i));
         lanes[i].classList.toggle('locked', chosen);
       });
@@ -132,7 +140,16 @@
     }
     function step(dt) {
       if (state !== 'playing') return;
+      const before = t;
       t += dt;
+      if (flashTime > 0 && (flashTime -= dt) <= 0) flashText.className = 'pz-flash hidden';
+      // Achievements are awarded the moment the survival time passes a milestone.
+      if (ctx && player && root.MQTrophies.ARCADE.dash.list.some(m => before < m.target && t >= m.target)) {
+        const won = ctx.trophies(player, Math.floor(t), 'dash');
+        if (won.length) { flashText.textContent = won.map(m => `🏆 ${m.name}!`).join(' '); flashText.className = 'pz-flash up'; flashTime = 2.5; }
+      }
+      offset = (offset + runSpeed(t) * dt) % 60;
+      lanes.forEach(l => { l.style.backgroundPositionY = `${offset.toFixed(1)}px`; });
       stamina = Math.max(0, stamina - drainRate(level, t) * dt);
       if (stamina > 0) {
         since += dt;
@@ -141,21 +158,20 @@
         progress += dt * (chosen ? BOOST : 1) / (gateSeconds(level, t) * think * (count ? 1 : 0.75));
         if (progress >= 1 && (!chosen || since >= ARRIVE)) {
           const op = pair[side];
-          stamina = apply(op, stamina);
+          stamina = apply(op, stamina, capFor(level));
           count += 1;
           pop.textContent = label(op);
           pop.className = `pz-pop show ${isBad(op) ? 'bad' : 'good'}`;
           if (root.MQAudio) root.MQAudio.playSound(isBad(op) ? 'wrong' : 'correct');
           nextGates();
         } else if (progress > 0.3) pop.className = 'pz-pop';
-        road.style.setProperty('--run', `${Math.max(0.12, 0.26 - t / 900).toFixed(2)}s`);
       }
       paint();
       if (stamina <= 0) gameOver();
     }
     function frame(ts) {
       if (state !== 'playing') return;
-      step(last ? Math.min(0.05, (ts - last) / 1000) : 0);
+      for (let left = last ? Math.min(1, (ts - last) / 1000) : 0; left > 0; left -= 0.05) step(Math.min(0.05, left));
       last = ts;
       if (state === 'playing') raf = root.requestAnimationFrame(frame);
     }
@@ -184,7 +200,7 @@
       if (problem) { intro(); over.append(el('p', 'setting-help error', problem)); return; }
       stamina = TIERS[tierOf(level)].start;
       t = 0; count = 0; side = 0; wasBad = false;
-      road.style.setProperty('--run', '0.26s');
+      flashText.className = 'pz-flash hidden'; flashTime = 0;
       pop.className = 'pz-pop';
       nextGates(); run(); paint();
     }
@@ -231,6 +247,6 @@
 
   root.MQPlayzone.register({
     id: 'dash', title: 'Math and Dash', icon: '🤖', desc: 'Pick the best maths gate and keep your robot running.', players: 1,
-    mount, apply, gates, pool, levelFor, tierOf, drainRate, gateSeconds, isBad
+    mount, apply, capFor, runSpeed, gates, pool, levelFor, tierOf, drainRate, gateSeconds, isBad
   });
 })();

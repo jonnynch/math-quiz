@@ -65,7 +65,7 @@ q.destroy();
 const D = w.MQPlayzone.game('dash');
 const r = (type, n, s) => D.apply({ type, n }, s);
 assert.deepStrictEqual([r('+', 20, 50), r('-', 50, 30), r('×', 3, 20), r('÷', 2, 25), r('%', 25, 80), r('%', -50, 40), r('×', 3, 900)], [70, 0, 60, 13, 100, 20, 999]);
-assert(['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult'].every(l => D.gateSeconds(l, 0) <= 5 && D.gateSeconds(l, 600) >= 2));
+assert(['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult'].every(l => D.gateSeconds(l, 0) <= 5 && D.gateSeconds(l, 600) >= 1));
 assert(D.drainRate('grade3', 90) > D.drainRate('grade3', 10) && D.gateSeconds('grade3', 90) < D.gateSeconds('grade3', 0));
 assert.strictEqual(D.levelFor({ schoolGrade: 4, lastSetup: { difficulty: 'age4' } }), 'grade4');
 assert.strictEqual(D.levelFor({ schoolGrade: null, lastSetup: { difficulty: 'toddler' } }), 'toddler');
@@ -100,6 +100,68 @@ press('Resume');
 for (let i = 0; i < 100000 && d._state().state === 'playing'; i++) d._step(0.1);
 assert(d._state().state === 'over' && d._state().stamina === 0, 'ends at zero');
 d.destroy();
+
+// Levels, achievements and the survival curve
+const T = w.MQTrophies;
+const who = { trophies: {}, playzone: {} };
+const ctx = { profiles: () => [Object.assign(who, { id: 'a', name: 'A' })], defaults: ['a'], begin: () => '', end() {}, record: () => null,
+  trophies: (p, v, game) => T.recordArcade(p, game, v) };
+let g = B.mount(host, { ctx });
+const locked = () => host.querySelector('[aria-label="Level 2, locked"]');
+assert(locked().disabled);
+g._start(2);
+assert(g._state().state === 'intro', 'locked level refused');
+g._start(1); g._launch();
+g._set({ bricks: [{ x: 100, y: 100, w: 45, h: 18, hp: 1 }], ball: { x: 120, y: 130, vx: 0, vy: -300 } });
+g._step(0.05);
+assert(g._done() === 1 && who.trophies.bricks.unlocked.join() === 'level1');
+g.destroy();
+g = B.mount(host, { ctx });
+g._start(1);
+assert(g._done() === 1 && g._state().level === 1, 'replay keeps progress');
+g._start(2);
+assert(g._state().level === 2);
+g.destroy();
+assert.strictEqual(T.recordArcade(who, 'dash', 125).map(t => t.target).join(), '30,60,120');
+assert(!T.recordArcade(who, 'dash', 125).length, 'awarded once');
+assert(T.cleanAll(who.trophies).dash.unlocked.length === 3 && T.cleanAll(who.trophies).bricks.level === 1);
+const run = D.mount(host, { ctx });
+who.trophies = {};
+press('Start');
+run._step(29); assert(!who.trophies.dash);
+run._pause();
+run.destroy();
+
+for (let t = 0; t < 900; t += 30) {
+  assert(D.drainRate('grade3', t + 30) > D.drainRate('grade3', t) && D.gateSeconds('grade3', t + 30) <= D.gateSeconds('grade3', t) && D.runSpeed(t + 30) >= D.runSpeed(t));
+}
+// Even a quick player who always takes the better gate cannot last for ever.
+let seed = 7;
+const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+for (const level of ['toddler', 'age5', 'grade1', 'grade3', 'grade5', 'adult']) {
+  const times = [0, 1, 2, 3, 4].map(() => {
+    const m = D.mount(host, { rng });
+    host.querySelectorAll('select')[0].value = level;
+    host.querySelectorAll('select')[0].dispatchEvent(new w.Event('change'));
+    press('Start');
+    let waited = 0, seen = 0;
+    while (m._state().state === 'playing' && m._state().t < 1500) {
+      const s = m._state();
+      if (s.count !== seen) { seen = s.count; waited = 0; }
+      if (!s.chosen && (waited += 0.1) >= 0.9) {
+        const best = D.apply(s.pair[0], s.stamina, D.capFor(level)) >= D.apply(s.pair[1], s.stamina, D.capFor(level)) ? 0 : 1;
+        host.querySelectorAll('.pz-lane')[best].click();
+      }
+      m._step(0.1);
+    }
+    const t = Math.round(m._state().t);
+    m.destroy();
+    return t;
+  });
+  console.log(level, times.join(' '));
+  assert(times.every(t => t > 45 && t < 1500), `${level} survival ${times}`);
+  assert(Math.max(...times) > 600, `${level}: the 10 minute achievement must stay reachable`);
+}
 
 // Saved bests survive cleaning
 const p = { playzone: { bricksBest: 0, dashBest: 0 } };
