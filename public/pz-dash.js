@@ -77,7 +77,9 @@
 
   function mount(host, options) {
     const opts = options || {}, ctx = opts.ctx || null, rng = opts.rng || Math.random;
-    let player = ctx ? ctx.profiles().find(p => p.id === ctx.defaults[0]) || null : null;
+    // The Playzone menu's profile pays for the session, so it is the only one that can receive records and trophies.
+    const profile = ctx ? ctx.player() : null;
+    let player = profile;                     // null = guest turn: nothing is saved
     let level = levelFor(player);
 
     const game = el('div', 'pz-arcade pz-dash'), bar = el('div', 'pz-bar'), timeText = el('strong');
@@ -214,7 +216,7 @@
       const record = ctx && player ? ctx.record(player, 'dash', seconds) : null;
       if (ctx) ctx.end('over');
       panel('Game over', `You survived ${seconds} s. Score ${score}.${record && record.isNew ? ' New best time!' : record ? ` Best ${record.best} s.` : ''}`, 'Play again', start);
-      over.append(button('Change player or level', 'secondary-button', intro));
+      over.append(button('Change level', 'secondary-button', intro));
     }
     function select(name, list, value, onChange) {
       const s = el('select');
@@ -228,8 +230,15 @@
       halt('intro');
       panel('Math and Dash', 'Tap a lane before your robot reaches the gates. The number on your robot is its energy: keep it above zero!', 'Start', start);
       const go = over.lastChild;
-      if (ctx) over.insertBefore(select('Who is playing?', [['', 'Guest (no record)'], ...ctx.profiles().map(p => [p.id, p.name])], player ? player.id : '',
-        (id) => { player = ctx.profiles().find(p => p.id === id) || null; level = levelFor(player); intro(); }), go);
+      if (profile) {
+        const who = el('label', 'pz-guest'), box = el('input');
+        box.type = 'checkbox';
+        box.checked = !player;
+        box.addEventListener('change', () => { player = box.checked ? null : profile; intro(); });
+        who.append(box, el('span', '', 'Guest turn (no record)'));
+        over.insertBefore(el('p', 'pz-playing', player ? `Playing as ${profile.name}` : 'Playing as Guest'), go);
+        over.insertBefore(who, go);
+      }
       over.insertBefore(select('Maths level', LEVELS, level, (v) => { level = v; }), go);
     }
 

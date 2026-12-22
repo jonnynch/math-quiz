@@ -59,8 +59,24 @@
     }
   };
 
+  // Clothes reuse the same editor, stickers, saving and export: a fixed outline (fabric) plus trim, and no shape choice.
+  const deco = (kind, type) => KINDS[kind].decos.find(d => d[0] === type);
+  const CLOTHES_DECOS = [
+    ['button', 'Button', '<circle r="18" fill="#ffca28" stroke="#8d6e63" stroke-width="3"/><g fill="#8d6e63"><circle cx="-5" cy="-5" r="3"/><circle cx="5" cy="-5" r="3"/><circle cx="-5" cy="5" r="3"/><circle cx="5" cy="5" r="3"/></g>'],
+    ['bow', 'Bow', '<path d="M0 0L-28-17V17ZM0 0L28-17V17Z" fill="#ec407a" stroke="#ad1457" stroke-width="3" stroke-linejoin="round"/><circle r="8" fill="#f48fb1" stroke="#ad1457" stroke-width="3"/>'],
+    deco('cake', 'star'), deco('cake', 'flower')
+  ];
+  const FABRICS = [['White', '#ffffff'], ['Red', '#ef5350'], ['Blue', '#64b5f6'], ['Yellow', '#ffe27a'], ['Green', '#81c784'], ['Pink', '#ffb3d1'], ['Purple', '#cdb4ff']];
+  const TRIMS = [['Navy', '#283593'], ['White', '#fff7ee'], ['Red', '#d32f2f'], ['Orange', '#ff9800'], ['Pink', '#ec407a'], ['Green', '#2e7d32']];
+  const clothes = (title, icon, cut, trim) => ({ title, file: `my-${title.toLowerCase().replace('-', '')}.png`, icon, cut, trim, outerLabel: 'Fabric', innerLabel: 'Trim', outer: FABRICS, inner: TRIMS, decos: CLOTHES_DECOS });
+  KINDS.tshirt = clothes('T-shirt', '👕', 'M135 55H170Q200 85 230 55H265L370 125L328 195L290 172V355H110V172L72 195L30 125Z',
+    (c) => `<path d="M170 55Q200 85 230 55" fill="none" stroke="${c}" stroke-width="12"/><path d="M113 340H287" stroke="${c}" stroke-width="18"/>`);
+  KINDS.dress = clothes('Dress', '👗', 'M140 45H170Q200 85 230 45H260L255 150L345 360H55L145 150Z',
+    (c) => `<path d="M170 45Q200 85 230 45" fill="none" stroke="${c}" stroke-width="10"/><path d="M145 152H255" stroke="${c}" stroke-width="20"/><path d="M68 345H332" stroke="${c}" stroke-width="14"/>`);
+
   function baseMarkup(kind, shape, outer, inner) {
     const k = KINDS[kind];
+    if (k.cut) return `<path d="${k.cut}" fill="${outer}" stroke="rgba(0,0,0,.3)" stroke-width="5" stroke-linejoin="round"/>${k.trim(inner)}`;
     const sh = SHAPES.find(s => s.id === shape) || SHAPES[0];
     const scale = `translate(200 ${sh.cy}) scale(${k.innerScale}) translate(-200 -${sh.cy})`;
     return sh.draw(`fill="${outer}" stroke="rgba(0,0,0,.22)" stroke-width="6"`)
@@ -326,6 +342,7 @@
 
       const finishes = el('div', 'pz-finish-row');
       finishes.append(swatchRow(k.outerLabel, k.outer, 'outer'), swatchRow(k.innerLabel, k.inner, 'inner'));
+      if (k.cut) shapes.classList.add('hidden');
       panel.append(shapes, finishes, decos, actions);
       layout.append(stage, panel);
       host.append(layout);
@@ -501,9 +518,9 @@
 
   root.MQPlayzone.register({
     id: 'designer',
-    title: 'Pizza & Cake Designer',
-    icon: '🍕🎂',
-    desc: 'Design your own pizza or cake and save the picture!',
+    title: 'Pizza, Cake & Clothes Designer',
+    icon: '🍕🎂👕',
+    desc: 'Design a pizza, cake, T-shirt or dress and save the picture!',
     players: 1,
     mount
   });

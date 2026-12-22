@@ -116,7 +116,7 @@ d.destroy();
 // Levels, achievements and the survival curve
 const T = w.MQTrophies;
 const who = { trophies: {}, playzone: {} };
-const ctx = { profiles: () => [Object.assign(who, { id: 'a', name: 'A' })], defaults: ['a'], begin: () => '', end() {}, record: () => null,
+const ctx = { profiles: () => [Object.assign(who, { id: 'a', name: 'A' })], defaults: ['a'], player: () => who, begin: () => '', end() {}, record: () => null,
   trophies: (p, v, game) => T.recordArcade(p, game, v) };
 let g = B.mount(host, { ctx });
 const locked = () => host.querySelector('[aria-label="Level 2, locked"]');
@@ -137,6 +137,22 @@ g.destroy();
 assert.strictEqual(T.recordArcade(who, 'dash', 125).map(t => t.target).join(), '30,60,120');
 assert(!T.recordArcade(who, 'dash', 125).length, 'awarded once');
 assert(T.cleanAll(who.trophies).dash.unlocked.length === 3 && T.cleanAll(who.trophies).bricks.level === 1);
+// Records and trophies always go to the menu's profile; a guest turn saves nothing, and replay keeps the choice.
+const got = [];
+const other = { id: 'b', name: 'B' };
+const spy = { ...ctx, profiles: () => [who, other], player: () => other, record: (p) => { got.push(p.id); return null; }, trophies: (p) => { got.push(p.id); return []; } };
+for (const guest of [false, true]) {
+  got.length = 0;
+  const m = D.mount(host, { ctx: spy });
+  assert(host.querySelectorAll('select').length === 1 && host.querySelector('.pz-playing').textContent === 'Playing as B');
+  if (guest) host.querySelector('.pz-guest input').click();
+  for (const again of ['Start', 'Play again']) {
+    press(again);
+    for (let i = 0; i < 100000 && m._state().state === 'playing'; i++) m._step(0.1);
+  }
+  assert(guest ? !got.length : got.length >= 2 && got.every(id => id === 'b'), 'profile consistency: ' + got);
+  m.destroy();
+}
 const run = D.mount(host, { ctx });
 who.trophies = {};
 press('Start');
