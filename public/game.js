@@ -577,6 +577,46 @@
     return box;
   }
 
+  // Display only: splits a long question into lines at logical boundaries. The question itself is never changed.
+  function questionLines(question) {
+    const spaced = String(question).replace(/(?<=[0-9a-z?□)])([=+−×÷])(?=[0-9a-z?□(−])/g, ' $1 ');
+    const lines = spaced.split('\n')
+      // Sentences. A "?" after a space is a blank to fill in, not the end of a sentence.
+      .flatMap(part => part.split(/(?<=\S[.?!])\s+(?=[A-Z0-9x])/))
+      .flatMap(part => part.split(/(?<=,)\s+(?=so )/))
+      .flatMap(part => {                 // "Compare: 485 − 250 ? 332 − 105": the label, then the whole expression
+        const m = part.length > 24 && part.match(/^([^:]*[^\s:]:)\s+([0-9□].*(?: [+−×÷=?] |, ).*)$/);
+        return m ? [m[1], m[2]] : [part];
+      });
+    // Short wording stays on one line; equations always get a line each.
+    if (lines.length > 1 && spaced.length <= 28 && !spaced.includes('\n') && !/[=□]/.test(lines[0])) return [spaced];
+    // "2x + 3 = 9." on its own line needs no full stop.
+    return lines.map(line => (lines.length > 1 && line.includes('=') && !/[a-z]{3}/.test(line) ? line.replace(/\.$/, '') : line));
+  }
+  window.MQQuestionLines = questionLines;
+
+  // One block per line; each expression is an inline block so it wraps as a whole where it fits.
+  function showQuestionText(node, question) {
+    const lines = questionLines(question);
+    const box = document.createElement('span');
+    box.className = 'q-lines';
+    lines.forEach((line, i) => {
+      const row = document.createElement('span');
+      row.className = 'q-line';
+      line.split(/((?:[0-9x?□(][0-9a-z.\/%°²³()]*)(?: [+−×÷=] [0-9x?□(−][0-9a-z.\/%°²³()]*)+)/).forEach((piece, j) => {
+        if (!piece) return;
+        const run = document.createElement('span');
+        if (j % 2) run.className = 'q-expr';
+        run.textContent = piece;
+        row.append(run);
+      });
+      if (i) box.append(' ');
+      box.append(row);
+    });
+    node.classList.toggle('multi-line', lines.length > 1);
+    node.replaceChildren(box);
+  }
+
   function createQuestionBoard(player, question) {
     const board = document.createElement('article');
     board.className = `question-board ${player.color}${state.mode === 'solo' ? ' solo' : ''}${question.simple ? ' toddler' : ''}${question.groups ? ' groups' : ''}${question.answerVisuals ? ' visual-choices' : ''}${question.answerVisuals && question.answerVisuals[0].type === 'blocks' ? ' block-choices' : ''}${question.figure ? ' has-figure' : ''}`;
@@ -609,7 +649,7 @@
 
     const text = document.createElement('h3');
     text.className = 'question-text';
-    text.textContent = question.question;
+    showQuestionText(text, question.question);
 
     const grid = document.createElement('div');
     grid.className = 'answer-grid';
@@ -807,7 +847,7 @@
     }
     if (box) box.setAttribute('aria-label', stageLabel(stage, true));
     const text = board.querySelector('.question-text');
-    if (text && question.resultText) text.textContent = question.resultText;
+    if (text && question.resultText) showQuestionText(text, question.resultText);
   }
 
   // ---------- rewards: streaks, stickers, stars and confetti ----------
