@@ -197,6 +197,15 @@ Parent.lock();
   const oldLoaded = freshStore(old.mem);
   ok(oldLoaded.S.getProfiles()[0].stickers.join() === '🦄,🚀', 'previously earned stickers stay intact; unknown ones are dropped');
 }
+// --- sticker decorations in the Designer
+{
+  const d = freshStore(); const p = d.S.addProfile('Deco', '🦊').profile; p.stickers = ['👗'];
+  const at = { x: 100, y: 100, rot: 0 };
+  d.S.saveDesign(p, { kind: 'cake', shape: 'round', outer: '#f3d9a4', inner: '#ffb3d1', items: [{ type: 'sticker', e: '👗', ...at }, { type: 'sticker', e: '👕', ...at }, { type: 'sticker', e: '<b>', ...at }, { type: 'star', ...at }] });
+  const items = freshStore(d.mem).S.getProfiles()[0].playzone.design.items;
+  ok(items.length === 2 && items[0].e === '👗' && items[1].type === 'star' && !('e' in items[1]), 'owned sticker decorations are saved; unowned and unknown ones are dropped');
+}
+
 // --- sticker categories
 {
   const st = freshStore();
@@ -225,11 +234,11 @@ Parent.lock();
     '🧝', '🤴', '👸', '🪄', '🛡️', '🎪', '🎠', '🎡', '🎢', '🪅', '🎊', '🎉',
     '🕶️', '🧢', '👟', '🧦', '🧤', '🧣', '☂️', '🪙', '🔦', '🕯️', '🧹', '✏️', '🖍️', '✂️'];
   const FIRST_200 = [...FIRST_100, ...NEXT_100];
-  ok(STICKERS.length === 300 && new Set(STICKERS).size === 300, 'exactly 300 unique stickers');
+  ok(STICKERS.length === 429 && new Set(STICKERS).size === 429, 'exactly 429 unique stickers');
   ok(FIRST_200.length === 200 && FIRST_200.every((s, i) => STICKERS[i] === s), 'all existing 200 stickers are retained unchanged and in order');
   ok(THIRD_100.length === 100 && THIRD_100.every((s, i) => STICKERS[200 + i] === s) && new Set([...FIRST_200, ...THIRD_100]).size === 300, '100 new, distinct stickers are appended after the existing 200');
-  ok(THIRD_100.every(s => STICKER_CATEGORY[s]) && STICKER_CATEGORIES.reduce((n, c) => n + c.stickers.length, 0) === 300, 'every new sticker belongs to a category; category totals add up to 300');
-  ok(STICKER_CATEGORIES.length >= 6 && STICKER_CATEGORIES.length <= 8, 'sticker categories: ' + STICKER_CATEGORIES.length);
+  ok(THIRD_100.every(s => STICKER_CATEGORY[s]) && STICKER_CATEGORIES.reduce((n, c) => n + c.stickers.length, 0) === 429, 'every new sticker belongs to a category; category totals add up to 429');
+  ok(STICKER_CATEGORIES.length === 12 && ['fruits', 'toys', 'clothes', 'decorations'].every(id => STICKER_CATEGORIES.some(c => c.id === id)), 'sticker categories: ' + STICKER_CATEGORIES.length);
   ok(new Set(STICKER_CATEGORIES.map(c => c.id)).size === STICKER_CATEGORIES.length && STICKER_CATEGORIES.every(c => c.id && c.name && c.icon && c.stickers.length > 0), 'categories have unique ids, names, icons and stickers');
   ok(STICKERS.every(s => typeof STICKER_CATEGORY[s] === 'string' && STICKER_CATEGORIES.some(c => c.id === STICKER_CATEGORY[s])), 'every sticker has a valid category');
   ok(listed.length === STICKERS.length && new Set(listed).size === listed.length && listed.every(s => STICKERS.includes(s)), 'every sticker is in exactly one category and no unknown stickers are listed');
@@ -245,7 +254,7 @@ Parent.lock();
   ok(lp.stickers.length === 200 && FIRST_200.every(s => lp.stickers.includes(s)) && THIRD_100.every(s => !lp.stickers.includes(s)) && lp.totals.games === 7, 'a profile with the original 200 stickers keeps them, gains no new ones and keeps its progress');
   ok(freshStore(freshStore(legacy.mem).mem).S.getProfiles()[0].stickers.length === 200, 'saved data stays the same after another reload');
   const full = freshStore(); const fp = full.S.addProfile('Full', '🦊').profile; fp.stickers = [...STICKERS]; full.S.save();
-  ok(freshStore(full.mem).S.getProfiles()[0].stickers.length === 300, 'all 300 stickers survive save and reload');
+  ok(freshStore(full.mem).S.getProfiles()[0].stickers.length === 429, 'all 429 stickers survive save and reload');
 }
 // --- screen-time reward bank
 {
@@ -834,7 +843,7 @@ Parent.lock();
   const rows = Rk.standings([rp('a', '🐙', ['🐙']), rp('b', '🐙', []), rp('c', '', [])], 'balloon');
   ok(rows.find(r => r.id === 'a').avatar === '🐙' && rows.find(r => r.id === 'b').avatar === '🦊' && rows.find(r => r.id === 'c').avatar === '🦊', 'Rankings show the chosen icon only while it is collected, else the default');
   // sticker earning rules are untouched
-  ok(I.STICKERS.length === 300, 'the sticker list is unchanged (300)');
+  ok(I.STICKERS.length === 429, 'the sticker list is unchanged (429)');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll store checks passed');

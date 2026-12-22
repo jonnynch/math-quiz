@@ -68,11 +68,14 @@
   }
 
   const decoSvg = (kind, type) => (KINDS[kind].decos.find(d => d[0] === type) || [0, 0, ''])[2];
+  // A placed item: a drawn decoration, or a sticker from the shared collection (store.js).
+  const itemSvg = (kind, it) => (it.type !== 'sticker' ? decoSvg(kind, it.type)
+    : (((root.MQStore && root.MQStore.STICKERS) || []).includes(it.e) ? `<text font-size="52" text-anchor="middle" dominant-baseline="central">${it.e}</text>` : ''));
   const itemTransform = (it) => `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)}) rotate(${it.rot})`;
 
   // The finished creation only: background, base, decorations. No selection ring, no hit areas, no interface.
   function artworkSvg(state, size) {
-    const items = state.items.map(it => `<g transform="${itemTransform(it)}">${decoSvg(state.kind, it.type)}</g>`).join('');
+    const items = state.items.map(it => `<g transform="${itemTransform(it)}">${itemSvg(state.kind, it)}</g>`).join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${S} ${S}">`
       + `<rect width="${S}" height="${S}" fill="#fff4e0"/>${baseMarkup(state.kind, state.shape, state.outer, state.inner)}${items}</svg>`;
   }
@@ -118,7 +121,7 @@
     }
 
     // ----- helpers for the paid session -----
-    const snapshot = () => ({ kind: state.kind, shape: state.shape, outer: state.outer, inner: state.inner, items: state.items.map(({ type, x, y, rot }) => ({ type, x, y, rot })) });
+    const snapshot = () => ({ kind: state.kind, shape: state.shape, outer: state.outer, inner: state.inner, items: state.items.map(({ type, e, x, y, rot }) => ({ type, e, x, y, rot })) });
     function saveNow() {
       clearTimeout(saveTimer);
       if (ctx && ctx.saveDesign && state && state.touched && editable) ctx.saveDesign(snapshot());   // an untouched blank design never replaces the saved one
@@ -176,7 +179,7 @@
       if (problem) { blocked(problem); return; }
       const k = KINDS[saved.kind];
       state = { kind: saved.kind, shape: saved.shape, outer: saved.outer, inner: saved.inner, selected: null,
-        items: saved.items.filter(i => k.decos.some(d => d[0] === i.type)).map(i => ({ id: nextId++, ...i })) };
+        items: saved.items.filter(i => i.type === 'sticker' || k.decos.some(d => d[0] === i.type)).map(i => ({ id: nextId++, ...i })) };
       buildDesigner();
       redraw();
     }
@@ -290,6 +293,22 @@
       });
       decos.append(grid);
 
+      // "My stickers" swaps the drawn decorations for the shared sticker picker, so the panel does not grow much.
+      const pickHost = el('div', 'dd-picker hidden');
+      const picker = ctx && ctx.stickerPicker ? ctx.stickerPicker(addSticker) : null;
+      pickHost.append(picker || el('p', 'setting-help', 'Choose a profile to decorate with its stickers.'));
+      const toggle = el('button', 'secondary-button small', '⭐ My stickers');
+      toggle.type = 'button';
+      toggle.id = 'pzStickers';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.addEventListener('click', () => {
+        const open = pickHost.classList.toggle('hidden') === false;
+        grid.classList.toggle('hidden', open);
+        toggle.textContent = open ? '🍓 Decorations' : '⭐ My stickers';
+        toggle.setAttribute('aria-expanded', String(open));
+      });
+      decos.append(toggle, pickHost);
+
       const actions = el('div', 'pz-tools');
       const mk = (id, text, cls, fn) => {
         const b = el('button', cls, text);
@@ -316,7 +335,7 @@
       if (!svg || !state) return;
       const items = state.items.map(it =>
         `<g class="pz-item${state.selected === it.id ? ' selected' : ''}" data-id="${it.id}" transform="${itemTransform(it)}">`
-        + `<circle r="36" fill="#000" fill-opacity="0"/>${decoSvg(state.kind, it.type)}`
+        + `<circle r="36" fill="#000" fill-opacity="0"/>${itemSvg(state.kind, it)}`
         + (state.selected === it.id ? '<circle r="36" fill="none" stroke="#2563eb" stroke-width="3" stroke-dasharray="7 5"/>' : '') + '</g>').join('');
       svg.innerHTML = baseMarkup(state.kind, state.shape, state.outer, state.inner) + items;
       ['outer', 'inner'].forEach(key => panelParts[key].querySelectorAll('.pz-swatch').forEach(b => {
@@ -343,6 +362,14 @@
       state.selected = it.id;
       redraw();
       return it;
+    }
+    function addSticker(emoji) {
+      if (!editable) return;
+      const item = addItem('sticker');
+      if (!item) return;
+      Object.assign(item, { e: emoji, rot: 0 });
+      redraw();
+      saveSoon();
     }
     function removeSelected() {
       if (!editable || state.selected == null) return;

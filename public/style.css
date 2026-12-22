@@ -914,7 +914,6 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
 .dd-play[data-mode="decorate"] .dd-colour-tools, .dd-play[data-mode="decorate"] .dd-dot-tools, .dd-play[data-mode="decorate"] .dd-progress-row, .dd-play:not([data-mode="decorate"]) .dd-decor-tools { display: none; }
 .dd-decor-tools { display: grid; gap: 10px; }
 .dd-picker { max-height: 42vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px; border-radius: 14px; background: var(--surface); }
-.dd-picker .sticker-tabs { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 .dd-picker button.sticker.selectable { min-height: 52px; }
 .dd-stickers { filter: drop-shadow(0 3px 3px rgba(23, 37, 84, .35)); pointer-events: none; }
 .dd-decorating .dd-stickers { pointer-events: auto; }
@@ -996,3 +995,19 @@ a.pz-save-link { display: inline-flex; align-items: center; text-decoration: non
 .pz-bricks-stage, .pz-bricks-canvas, .pz-pad { touch-action: none; }
 .pz-bricks-stage .pz-over { touch-action: auto; }
 .pz-bricks-stage:has(.pz-over:not(.hidden)) { touch-action: auto; }
+
+/* Long questions: one row per logical part (game.js questionLines). */
+.q-lines { display: block; min-width: 0; }
+.q-line { display: block; }
+.q-expr { display: inline-block; max-width: 100%; }
+.question-text.multi-line { font-size: clamp(1.25rem, 2.8vw, 1.8rem); line-height: 1.3; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .question-text.multi-line, .question-board.toddler .question-text.multi-line,
+  body.playing .question-board .question-text.multi-line { font-size: clamp(.85rem, 4.2vh, 1.2rem); line-height: 1.15; }
+}
+
+/* Sticker picker (Dot to Dot, Designer): one swipeable row of categories, so the stickers stay in view. */
+.dd-picker .sticker-tabs { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; padding-bottom: 4px; }
+.dd-picker .sticker-tab { flex: 0 0 auto; min-width: 110px; }
+.pz-group, .dd-picker, .dd-picker .sticker-section { min-width: 0; }
+.pz-group .dd-picker { max-height: 240px; }

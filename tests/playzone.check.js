@@ -123,6 +123,13 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
   ok(art2.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"'),'export artwork is a self-contained 1024px SVG (no external images)');
   ok(!/https?:\/\/(?!www\.w3\.org)/.test(art2)&&!/href=/.test(art2),'export artwork references no external service');
   // clear and start again
+  { // stickers from the shared collection work as decorations (only collected ones are offered)
+    const before=nodes().length, all=w.MQStore.getProfiles(), owned=all.map(p=>p.stickers); all.forEach(p=>{ p.stickers=['👗']; });
+    click($('pzStickers')); click(d.querySelector('.pz-designer .sticker-tab[data-category="clothes"]'));
+    click([...d.querySelectorAll('.pz-designer button[data-sticker]')].find(b=>b.dataset.sticker==='👗'));
+    ok(nodes().length===before+1&&nodes()[before].querySelector('text').textContent==='👗','a collected clothing sticker can be added to the design');
+    click($('pzStickers')); all.forEach((p,i)=>{ p.stickers=owned[i]; });
+  }
   click($('pzClear')); ok(nodes().length===0,'pizza: Clear removes all decorations');
   click(decoBtn('basil')); click($('pzAgain'));
   ok(!!d.querySelector('.pz-choose')&&w.MQPlayzone.current()===inst,'pizza: Start again returns to the Pizza / Cake choice');

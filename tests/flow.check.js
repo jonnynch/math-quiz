@@ -166,8 +166,8 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
     const tabs=()=>[...d.querySelectorAll('.sticker-tab')], tabOf=id=>tabs().find(t=>t.dataset.category===id);
     const progress=()=>d.querySelector('.sticker-progress').textContent;
     const open1=mia().stickers.slice();
-    ok(SS.length===300&&progress()==='1 / 300 stickers collected'&&d.querySelectorAll('.sticker-book .sticker').length<300&&d.querySelector('.profile-meta').textContent.includes('Stickers 1/300'),'overall total is 300 and the sticker book does not show all 300 at once');
-    ok(CATS.every((c,i)=>tabs()[i].querySelector('.sticker-tab-count').textContent.endsWith(' / '+c.stickers.length))&&CATS.reduce((n,c)=>n+c.stickers.length,0)===300,'category totals follow the 300 stickers');
+    ok(SS.length===429&&progress()==='1 / 429 stickers collected'&&d.querySelectorAll('.sticker-book .sticker').length<429&&d.querySelector('.profile-meta').textContent.includes('Stickers 1/429'),'overall total is 429 and the sticker book does not show all 300 at once');
+    ok(CATS.every((c,i)=>tabs()[i].querySelector('.sticker-tab-count').textContent.endsWith(' / '+c.stickers.length))&&CATS.reduce((n,c)=>n+c.stickers.length,0)===429,'category totals follow the 429 stickers');
     ok(open1.length===1&&progress()==='1 / '+SS.length+' stickers collected','overall sticker progress shown ('+progress()+')');
     ok(tabs().length===CATS.length&&tabs().every((t,i)=>t.querySelector('.sticker-tab-count').textContent===(CATS[i].stickers.filter(s=>open1.includes(s)).length)+' / '+CATS[i].stickers.length),'each category tab shows collected / total');
     const sel=()=>tabs().filter(t=>t.classList.contains('selected'));
@@ -403,5 +403,14 @@ const unlockParent=()=>w.MQParent.submit(solveParent(w.MQParent.current().text))
   click($('startButton')); await sleep(80);
   ok(d.querySelector('.score-card').textContent.includes(s1),'the game scoreboard shows the chosen icon');
   click($('stopButton'));
+  // --- long questions are split into lines for display only
+{
+  const lines = (q) => Array.from(w.MQQuestionLines(q)).join('|');
+  ok(lines('2x+3=9. x=?') === '2x + 3 = 9|x = ?', 'equation and prompt are on separate lines');
+  ok(lines('40 + 32 = 72, so 72 − 40 = ?') === '40 + 32 = 72,|so 72 − 40 = ?', 'split before "so"');
+  ok(lines('Compare: 485 − 250 ? 332 − 105') === 'Compare:|485 − 250 ? 332 − 105', 'comparison label and expression');
+  ok(['12 − ? = 9', '7 × ? = 56', 'Compare: 1/3 ? 1/4', 'P(A) = 0.85', 'Data: 3, 5. Mode?'].every(q => lines(q) === q), 'short questions and blanks stay on one line');
+}
+
   process.exit(process.exitCode||0);
 })().catch(e=>{console.error('ERROR',e);process.exit(1)});

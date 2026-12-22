@@ -38,38 +38,59 @@
     '☀️', '🌞', '🌛', '⭐', '💫', '☄️', '🛰️', '🔋', '🔌', '⚗️', '🧫', '📡', // space
     '🥎', '🏉', '🥏', '🏸', '⛳', '⛸️', '🛷', '⛷️', '🏄', '🎹', '🎺', '🎲', // sports
     '🧝', '🤴', '👸', '🪄', '🛡️', '🎪', '🎠', '🎡', '🎢', '🪅', '🎊', '🎉', // fantasy
-    '🕶️', '🧢', '👟', '🧦', '🧤', '🧣', '☂️', '🪙', '🔦', '🕯️', '🧹', '✏️', '🖍️', '✂️']; // objects
+    '🕶️', '🧢', '👟', '🧦', '🧤', '🧣', '☂️', '🪙', '🔦', '🕯️', '🧹', '✏️', '🖍️', '✂️',
+    // Expanded beyond 300 (never reorder or remove).
+    '🐍', '🐔', '🐗', '🦝', '🦨', '🦧', '🐄', '🐖', '🐑', '🐇', '🐈', '🐕', '🦂', '🐜',
+    '🕷️', '🦞', '🦐', '🦑', '🍏', '🫒', '🥖', '🥯', '🥚', '🍳', '🍱', '🍙', '🍚', '🍢',
+    '🍧', '🍨', '🥛', '🧃', '🫖', '🥜', '🥒', '🥬', '🧅', '🍤', '🥠', '🚎', '🚋', '🚝',
+    '🚅', '🚟', '🚡', '🛩️', '🚛', '🚚', '🚍', '🚘', '⛴️', '🛥️', '🌎', '🌧️', '🌨️', '🌪️',
+    '☁️', '⛅', '🐚', '💐', '⚡', '🪀', '🪆', '🕹️', '♟️', '🎱', '🧮', '🎻', '🪕', '🏒',
+    '🏑', '🥍', '🏏', '🥅', '🥋', '🛼', '🎿', '🤿', '🎽', '🏅', '🥈', '🥉', '🚴', '🏊',
+    '👕', '👖', '👗', '👘', '🥻', '🩱', '🩳', '👚', '👛', '👜', '👓', '🧥', '👔', '👞',
+    '🥾', '🥿', '👠', '👡', '👢', '🎩', '👒', '⛑️', '🩴', '🎀', '🎗️', '🏮', '🎐', '🎏',
+    '🎄', '🎃', '🎆', '🎇', '✨', '🪞', '🖼️', '💖', '💝', '🧨', '🪔', '❤️', '🧡', '💛',
+    '💚', '💙', '💜']; // objects
   // Sticker categories (display grouping only). Every sticker in STICKERS belongs to exactly one category.
   // STICKERS itself is unchanged: saved profiles keep storing the emoji, so IDs, order and unlocks are unaffected.
   // New stickers must be added to STICKERS (append) and to one category here.
   const STICKER_CATEGORIES = [
-    { id: 'animals', name: 'Animals', icon: '🐶', stickers: ['🐶', '🐱', '🐼', '🦊', '🐸', '🐙', '🦋', '🐢', '🦁', '🐯', '🐵',
-      '🐰', '🦖', '🦕', '🐨', '🐧', '🐬', '🐹', '🐭', '🐮', '🐷', '🐣', '🐦', '🐴', '🦓', '🦒', '🦘',
-      '🦥', '🦦', '🦩', '🦚', '🐿', '🦔', '🦫', '🦡', '🐺', '🐻',
-      '🦀', '🐠', '🐳', '🦈', '🐡', '🦭', '🐝', '🐞', '🦉', '🦅', '🦆', '🦢', '🐘', '🦏', '🦛', '🐫', '🦙', '🐆', '🦍', '🐊', '🦎', '🦜',
-      '🐛', '🐌', '🦗', '🪲', '🦃', '🐓', '🐥', '🕊️', '🦌', '🦬', '🐐', '🐪', '🪼'] },
-    { id: 'nature', name: 'Nature', icon: '🌸', stickers: ['🌈', '🌸', '🌺', '🌹', '🌱', '🍀', '🍄', '🪻', '🪷', '🌷',
-      '🌻', '🌼', '🌵', '🌴', '🌳', '🌲', '🍁', '🍂', '🌿', '🌊', '🔥', '🌋', '💧', '🌾',
-      '🌤️', '🌦️', '❄️', '⛄', '🪨', '🪵', '🪸', '🪴', '🎋', '🌅', '🏔️', '🏝️'] },
-    { id: 'food', name: 'Food', icon: '🍓', stickers: ['🍦', '🍕', '🍩', '🍓', '🍉', '🧁', '🍪',
-      '🍒', '🍑', '🍍', '🍌', '🍊', '🍋', '🍐', '🥝', '🥑', '🥨', '🍬', '🍰', '🍮', '🍯', '🍡', '🧋', '🌰', '🧇',
-      '🍎', '🍇', '🥭', '🥥', '🍅', '🥕', '🌽', '🥦', '🥐', '🍞', '🧀', '🍔', '🍟', '🌮', '🍿', '🍫', '🍣', '🥞',
-      '🫐', '🍈', '🫑', '🍠', '🥟', '🍝', '🍜', '🍛', '🥗', '🥪', '🌭', '🥧', '🍭'] },
-    { id: 'vehicles', name: 'Vehicles', icon: '🚗', stickers: ['🚁', '🚂', '🚗', '🚒', '⛵',
-      '🚌', '🚕', '🚓', '🚑', '🚜', '🚲', '🚢', '🚤', '🚄', '🛴',
-      '🚐', '🛻', '🏎️', '🏍️', '🛵', '🛺', '🚆', '🚊', '🚠', '✈️', '🛶', '🛳️'] },
-    { id: 'space', name: 'Space and Science', icon: '🚀', stickers: ['🚀', '🌟', '👽', '🛸', '🌙', '🌍',
-      '🪐', '🌠', '🔭', '🔬', '🧪', '🧲', '🌕', '🧬', '💡', '🌌',
-      '☀️', '🌞', '🌛', '⭐', '💫', '☄️', '🛰️', '🔋', '🔌', '⚗️', '🧫', '📡'] },
-    { id: 'sports', name: 'Sports and Activities', icon: '⚽', stickers: ['🏆', '⚽', '🎸', '🎨', '🥇', '🥳', '🎯',
-      '🏀', '🏈', '⚾', '🎾', '🏐', '🏓', '🥊', '🎳', '🏹', '🎮', '🥁', '🛹',
-      '🥎', '🏉', '🥏', '🏸', '⛳', '⛸️', '🛷', '⛷️', '🏄', '🎹', '🎺', '🎲'] },
-    { id: 'fantasy', name: 'Fantasy and Characters', icon: '🦄', stickers: ['🦄', '🐉', '🧚', '🔮', '🏰', '👑', '💎',
-      '🧙', '🧜', '🤖', '👻', '🧞', '🦸',
-      '🧝', '🤴', '👸', '🪄', '🛡️', '🎪', '🎠', '🎡', '🎢', '🪅', '🎊', '🎉'] },
-    { id: 'objects', name: 'Everyday Objects', icon: '🎁', stickers: ['🎈', '🧸', '🎁',
-      '🎒', '🔑', '📚', '🧩', '🪁', '🔔', '⏰', '📷',
-      '🕶️', '🧢', '👟', '🧦', '🧤', '🧣', '☂️', '🪙', '🔦', '🕯️', '🧹', '✏️', '🖍️', '✂️'] }
+    { id: 'animals', name: 'Animals', icon: '🐶', stickers: ['🐶', '🐱', '🐼', '🦊', '🐸', '🐙', '🦋', '🐢', '🦁', '🐯', '🐵', '🐰', '🦖', '🦕',
+      '🐨', '🐧', '🐬', '🐹', '🐭', '🐮', '🐷', '🐣', '🐦', '🐴', '🦓', '🦒', '🦘', '🦥',
+      '🦦', '🦩', '🦚', '🐿', '🦔', '🦫', '🦡', '🐺', '🐻', '🦀', '🐠', '🐳', '🦈', '🐡',
+      '🦭', '🐝', '🐞', '🦉', '🦅', '🦆', '🦢', '🐘', '🦏', '🦛', '🐫', '🦙', '🐆', '🦍',
+      '🐊', '🦎', '🦜', '🐛', '🐌', '🦗', '🪲', '🦃', '🐓', '🐥', '🕊️', '🦌', '🦬', '🐐',
+      '🐪', '🪼', '🐍', '🐔', '🐗', '🦝', '🦨', '🦧', '🐄', '🐖', '🐑', '🐇', '🐈', '🐕',
+      '🦂', '🐜', '🕷️', '🦞', '🦐', '🦑'] },
+    { id: 'nature', name: 'Nature', icon: '🌸', stickers: ['🌈', '🌸', '🌺', '🌹', '🌱', '🍀', '🍄', '🪻', '🪷', '🌷', '🌻', '🌼', '🌵', '🌴',
+      '🌳', '🌲', '🍁', '🍂', '🌿', '🌊', '🔥', '🌋', '💧', '🌾', '🌤️', '🌦️', '❄️', '⛄',
+      '🪨', '🪵', '🪸', '🪴', '🎋', '🌅', '🏔️', '🏝️', '🌎', '🌧️', '🌨️', '🌪️', '☁️', '⛅',
+      '🐚', '💐', '⚡'] },
+    { id: 'fruits', name: 'Fruits', icon: '🍎', stickers: ['🍎', '🍓', '🍉', '🍒', '🍑', '🍍', '🍌', '🍊', '🍋', '🍐', '🥝', '🥑', '🍇', '🥭',
+      '🥥', '🫐', '🍈', '🍏', '🫒'] },
+    { id: 'food', name: 'Food', icon: '🍕', stickers: ['🍦', '🍕', '🍩', '🧁', '🍪', '🥨', '🍬', '🍰', '🍮', '🍯', '🍡', '🧋', '🌰', '🧇',
+      '🍅', '🥕', '🌽', '🥦', '🥐', '🍞', '🧀', '🍔', '🍟', '🌮', '🍿', '🍫', '🍣', '🥞',
+      '🫑', '🍠', '🥟', '🍝', '🍜', '🍛', '🥗', '🥪', '🌭', '🥧', '🍭', '🥖', '🥯', '🥚',
+      '🍳', '🍱', '🍙', '🍚', '🍢', '🍧', '🍨', '🥛', '🧃', '🫖', '🥜', '🥒', '🥬', '🧅',
+      '🍤', '🥠'] },
+    { id: 'vehicles', name: 'Vehicles', icon: '🚗', stickers: ['🚁', '🚂', '🚗', '🚒', '⛵', '🚌', '🚕', '🚓', '🚑', '🚜', '🚲', '🚢', '🚤', '🚄',
+      '🛴', '🚐', '🛻', '🏎️', '🏍️', '🛵', '🛺', '🚆', '🚊', '🚠', '✈️', '🛶', '🛳️', '🚎',
+      '🚋', '🚝', '🚅', '🚟', '🚡', '🛩️', '🚛', '🚚', '🚍', '🚘', '⛴️', '🛥️'] },
+    { id: 'space', name: 'Space and Science', icon: '🚀', stickers: ['🚀', '🌟', '👽', '🛸', '🌙', '🌍', '🪐', '🌠', '🔭', '🔬', '🧪', '🧲', '🌕', '🧬',
+      '💡', '🌌', '☀️', '🌞', '🌛', '⭐', '💫', '☄️', '🛰️', '🔋', '🔌', '⚗️', '🧫', '📡'] },
+    { id: 'sports', name: 'Sports and Activities', icon: '⚽', stickers: ['🏆', '⚽', '🎸', '🎨', '🥇', '🥳', '🎯', '🏀', '🏈', '⚾', '🎾', '🏐', '🏓', '🥊',
+      '🎳', '🏹', '🥁', '🛹', '🥎', '🏉', '🥏', '🏸', '⛳', '⛸️', '🛷', '⛷️', '🏄', '🎹',
+      '🎺', '🏒', '🏑', '🥍', '🏏', '🥅', '🥋', '🛼', '🎿', '🤿', '🎽', '🏅', '🥈', '🥉',
+      '🚴', '🏊'] },
+    { id: 'toys', name: 'Toys', icon: '🧸', stickers: ['🧸', '🧩', '🪁', '🎈', '🎲', '🎮', '🎠', '🎡', '🎢', '🪀', '🪆', '🕹️', '♟️', '🎱',
+      '🧮', '🎻', '🪕'] },
+    { id: 'clothes', name: 'Clothes', icon: '👕', stickers: ['🕶️', '🧢', '👟', '🧦', '🧤', '🧣', '☂️', '👕', '👖', '👗', '👘', '🥻', '🩱', '🩳',
+      '👚', '👛', '👜', '👓', '🧥', '👔', '👞', '🥾', '🥿', '👠', '👡', '👢', '🎩', '👒',
+      '⛑️', '🩴'] },
+    { id: 'decorations', name: 'Decorations', icon: '🎀', stickers: ['🎁', '🎊', '🎉', '🪅', '👑', '💎', '🎀', '🎗️', '🏮', '🎐', '🎏', '🎄', '🎃', '🎆',
+      '🎇', '✨', '🪞', '🖼️', '💖', '💝', '🧨', '🪔', '❤️', '🧡', '💛', '💚', '💙', '💜'] },
+    { id: 'fantasy', name: 'Fantasy and Characters', icon: '🦄', stickers: ['🦄', '🐉', '🧚', '🔮', '🏰', '🧙', '🧜', '🤖', '👻', '🧞', '🦸', '🧝', '🤴', '👸',
+      '🪄', '🛡️', '🎪'] },
+    { id: 'objects', name: 'Everyday Objects', icon: '🎁', stickers: ['🎒', '🔑', '📚', '🔔', '⏰', '📷', '🪙', '🔦', '🕯️', '🧹', '✏️', '🖍️', '✂️'] }
   ];
   const STICKER_CATEGORY = {};   // emoji -> category id
   STICKER_CATEGORIES.forEach(category => category.stickers.forEach(sticker => { STICKER_CATEGORY[sticker] = category.id; }));
@@ -246,8 +267,9 @@
     const inner = colour(raw.inner);
     if (!outer || !inner) return null;
     const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 60)
-      .filter(i => i && typeof i.type === 'string' && /^[a-z]{2,12}$/.test(i.type) && Number.isFinite(i.x) && Number.isFinite(i.y))
-      .map(i => ({ type: i.type, x: Math.round(i.x * 10) / 10, y: Math.round(i.y * 10) / 10, rot: Number.isFinite(i.rot) ? Math.round(i.rot) : 0 }));
+      .filter(i => i && typeof i.type === 'string' && /^[a-z]{2,12}$/.test(i.type) && Number.isFinite(i.x) && Number.isFinite(i.y)
+        && (i.type !== 'sticker' || STICKERS.includes(i.e)))   // a sticker decoration also keeps its emoji `e`
+      .map(i => ({ type: i.type, ...(i.type === 'sticker' ? { e: i.e } : {}), x: Math.round(i.x * 10) / 10, y: Math.round(i.y * 10) / 10, rot: Number.isFinite(i.rot) ? Math.round(i.rot) : 0 }));
     return { kind: raw.kind, shape: DESIGN_SHAPES.includes(raw.shape) ? raw.shape : 'round', outer, inner, items };
   }
   // Finished Dot to Dot pictures (newest first, one per picture): colours of regions and free-pen strokes.
@@ -732,7 +754,9 @@
     // Keeps the latest Pizza & Cake design on the profile (see cleanDesign).
     saveDesign(profile, design) {
       if (!profile || !profile.playzone) return false;
-      profile.playzone.design = cleanDesign(design);
+      const clean = cleanDesign(design);
+      if (clean) clean.items = clean.items.filter(i => i.type !== 'sticker' || (profile.stickers || []).includes(i.e));   // only stickers this profile owns
+      profile.playzone.design = clean;
       return save();
     },
     // Keeps a finished Dot to Dot picture on the profile (newest first, replaces the same picture, at most 8).

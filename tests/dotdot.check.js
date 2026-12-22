@@ -376,13 +376,13 @@ const host0=d.createElement('div');
     ok(host.querySelectorAll('.dd-picker .sticker-tab').length===cats.length&&host.querySelectorAll('.dd-picker .sticker-tabs[role="tablist"]').length===1&&!!host.querySelector('.dd-picker .sticker-book[role="tabpanel"]'),'the picker is the profile sticker book: one tab per sticker category, not one long list');
     ok(cats.every(c=>!!tabBtn(c.id)&&tabBtn(c.id).textContent.includes(c.name)),'every category tab keeps its name');
     ok(selectable(host).sort().join()===['🐱','🐶'].sort().join()&&!host.querySelector('.dd-picker .sticker.locked')&&!host.querySelector('.dd-picker .icon-mode-toggle'),'the first category with stickers opens showing only collected stickers (no locked ones, no avatar controls)');
-    click(tabBtn('food')); ok(tabBtn('food').getAttribute('aria-selected')==='true'&&selectable(host).join()==='🍓','choosing a category lists only that category\'s collected stickers');
+    click(tabBtn('fruits')); ok(tabBtn('fruits').getAttribute('aria-selected')==='true'&&selectable(host).join()==='🍓','choosing a category lists only that category\'s collected stickers');
     click(tabBtn('space')); ok(selectable(host).join()==='🚀','category navigation works for another category');
     click(tabBtn('fantasy')); ok(selectable(host).length===0&&/No stickers collected/.test(host.querySelector('.dd-picker').textContent),'a category with nothing collected says so');
     // adding
     click(tabBtn('animals')); click(pick('🐶'));
     ok(inst._engine().stickers().length===1&&inst._engine().stickers()[0].e==='🐶'&&inst._sel()===0&&host.querySelectorAll('.dd-sticker').length===1,'tapping a sticker adds it to the artwork and selects it');
-    click(tabBtn('food')); click(pick('🍓')); click(tabBtn('animals')); click(pick('🐶'));
+    click(tabBtn('fruits')); click(pick('🍓')); click(tabBtn('animals')); click(pick('🐶'));
     ok(inst._engine().stickers().map(k=>k.e).join('')==='🐶🍓🐶'&&host.querySelectorAll('.dd-sticker').length===3,'stickers from different categories and duplicates can all be added');
     ok(Store_icon()===iconBefore&&pr2.icon==='','picking stickers never changes the profile avatar');
     const xy=(i)=>{const k=inst._engine().stickers()[i]; return [k.x,k.y];};
