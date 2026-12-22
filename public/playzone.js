@@ -228,6 +228,7 @@
     return {
       profiles: () => profiles(),
       defaults: [bank ? bank.id : null, p2 && p2.id !== (bank && bank.id) && saved.some(p => p.id === p2.id) ? p2.id : null],
+      player: () => (running ? running.profile : null),   // the menu's selected profile, which pays for this game
       record: (profile, kind, value) => Store.recordPlayzone(profile, kind, value),
       trophies: (profile, stats, game) => { const T = root.MQTrophies; const won = !T ? [] : T.ARCADE[game] ? T.recordArcade(profile, game, stats) : game === 'whack' ? T.recordWhack(profile, stats) : T.recordBalloon(profile, stats); if (won.length) Store.save(); return won; },   // saved profiles only
       begin: () => beginSession(),                // '' when a session is running, otherwise the reason it could not start

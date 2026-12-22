@@ -32,7 +32,7 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
   ok(w.MQPlayzone.games().join()==='designer,reaction,balloon','exactly the three initial games are registered, in order');
   ok(cards().length===3,'exactly three game cards are shown');
   const txt=cards().map(c=>c.textContent);
-  ok(txt[0].includes('Pizza & Cake Designer')&&txt[1].includes('Reaction Battle')&&txt[2].includes('Balloon Pop'),'cards show the three titles');
+  ok(txt[0].includes('Pizza, Cake & Clothes Designer')&&txt[1].includes('Reaction Battle')&&txt[2].includes('Balloon Pop'),'cards show the three titles');
   ok(txt.every(t=>t.includes('Pay as you play')),'every card says minutes are used as you play (no advertised cost)');
   ok(txt[0].includes('1 player')&&txt[1].includes('2 players')&&txt[2].includes('1 player'),'cards show one-player / two-player');
   ok(cards().every(c=>c.querySelector('.pz-icon')&&c.querySelector('.pz-desc').textContent.length>5),'cards have an icon and a description');
@@ -140,6 +140,26 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
   ok(d.querySelectorAll('.pz-swatches')[1].querySelectorAll('.pz-swatch').length>=5,'cake: several icing colours');
   click(decoBtn('candle')); click(decoBtn('strawberry')); click(decoBtn('sprinkles'));
   ok(inst._items().length===3&&inst._artwork().includes('#ffb300'),'cake: can be decorated and the artwork includes the candle');
+  click($('pzAgain'));
+
+  // ---- clothes: stickers from several categories, saving, reopening and export
+  profile.stickers=['🐶','🚗','🎀']; w.MQStore.save();
+  for(const kind of ['tshirt','dress']){
+    click(d.querySelector('.pz-pick-'+kind));
+    profile.stickers.forEach(e=>{
+      click(d.querySelector(`.dd-picker .sticker-tab[data-category="${w.MQStore.STICKER_CATEGORY[e]}"]`));
+      click([...d.querySelectorAll('.dd-picker button.sticker')].find(b=>b.textContent===e));
+    });
+    const c=w.MQPlayzone.current();
+    ok(c._items().length===3&&profile.stickers.every(e=>c._artwork().includes('>'+e+'</text>')),kind+': collected stickers are placed and exported');
+    await sleep(700);
+    ok(profile.playzone.design.kind===kind&&profile.playzone.design.items.length===3,kind+': design saved with its stickers');
+    click($('pzAgain')); click($('pzResumeLast'));
+    ok(w.MQPlayzone.current()._items().map(i=>i.e).join()===profile.stickers.join(),kind+': reopened');
+    click($('pzAgain'));
+  }
+  click(d.querySelector('.pz-pick-cake'));
+  ['candle','strawberry','sprinkles'].forEach(t=>click(decoBtn(t)));
   click($('pzAgain'));
 
   // ---- designer: auto-save, leaving early (10 s -> 1 min), the 2-minute limit, Resume and Start again

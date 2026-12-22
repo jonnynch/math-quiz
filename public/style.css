@@ -663,6 +663,11 @@ body.playing .main-nav, body.pz-stage .main-nav { display: none; }
 .pz-card:active { transform: translateY(1px); }
 .pz-g-designer, .pz-pick-pizza { background: linear-gradient(160deg, #fff1c9, #ffd1dc); border-color: #f4b6c8; }
 .pz-g-reaction, .pz-pick-cake { background: linear-gradient(160deg, #dcefff, #e6dcff); border-color: #b6c7f4; }
+.pz-pick-tshirt { background: linear-gradient(160deg, #d8f5e3, #dcefff); border-color: #a9dcbc; }
+.pz-pick-dress { background: linear-gradient(160deg, #ecdfff, #ffd1dc); border-color: #c5b3ee; }
+.pz-playing { margin: 0 0 6px; font-weight: 800; }
+.pz-guest { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 8px; }
+.pz-guest input { width: 24px; height: 24px; }
 .pz-g-balloon { background: linear-gradient(160deg, #d8f5e3, #fff3c4); border-color: #a9dcbc; }
 .pz-g-bricks { background: linear-gradient(160deg, #ffe0d6, #fff1c9); border-color: #f2b9a4; }
 .pz-g-dash { background: linear-gradient(160deg, #ecdfff, #d6f4ff); border-color: #c5b3ee; }
