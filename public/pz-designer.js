@@ -1,6 +1,7 @@
 // Playzone game 1: Pizza & Cake Designer (creative, no score). Everything is drawn as local SVG; "Save Image"
 // turns the finished artwork (only the creation, no buttons) into a PNG with a canvas. No server, no libraries.
 // Tap a decoration to add it, or drag it onto the canvas. Drag a placed decoration to move it; tap it, then Remove.
+// A selected decoration resizes with its round handle, or with Smaller / Bigger (same steps and limits as Dot to Dot).
 // Each design runs in an unlimited session; the shell charges ACTUAL usage, rounded up to whole minutes. The design
 // is saved automatically; Done or leaving ends the session. Resume / Start again each begin a NEW session. Saving
 // the picture (PNG) always works.
@@ -11,6 +12,10 @@
   const S = 400;                                    // artwork is a 400x400 SVG space
   const clamp = (n) => Math.max(30, Math.min(S - 30, n));
   const rand = (min, max) => min + Math.random() * (max - min);
+  // Item size `s` in artwork units; an item without `s` (every older design) is BASE_SIZE.
+  const BASE_SIZE = 52, MIN_SIZE = 24, MAX_SIZE = 160;
+  const clampSize = (n) => Math.round(Math.max(MIN_SIZE, Math.min(MAX_SIZE, n)));
+  const scaleOf = (it) => (it.s || BASE_SIZE) / BASE_SIZE;
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -87,7 +92,21 @@
   // A placed item: a drawn decoration, or a sticker from the shared collection (store.js).
   const itemSvg = (kind, it) => (it.type !== 'sticker' ? decoSvg(kind, it.type)
     : (((root.MQStore && root.MQStore.STICKERS) || []).includes(it.e) ? `<text font-size="52" text-anchor="middle" dominant-baseline="central">${it.e}</text>` : ''));
-  const itemTransform = (it) => `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)}) rotate(${it.rot})`;
+  const itemTransform = (it) => `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)}) rotate(${it.rot})`
+    + (scaleOf(it) === 1 ? '' : ` scale(${scaleOf(it).toFixed(3)})`);
+  // Tap target in the item's own (scaled) units: never smaller than 28 artwork units, however small the item.
+  const itemHit = (it) => `<circle r="${Math.max(36, 28 / scaleOf(it)).toFixed(1)}" fill="#000" fill-opacity="0"/>`;
+  // Selection ring and resize handle, drawn unscaled above all items. The handle sits far enough out to leave the
+  // middle free for dragging, on whichever corner keeps it on the canvas.
+  function selectionMarkup(it) {
+    const r = Math.max(48, 36 * scaleOf(it)), d = r * Math.SQRT1_2;
+    const hx = it.x + d > S - 18 ? -d : d, hy = it.y + d > S - 18 ? -d : d;
+    const arrow = hx * hy > 0 ? 'M-7-7L7 7M-7 0V-7H0M7 0V7H0' : 'M-7 7L7-7M-7 0V7H0M7 0V-7H0';
+    return `<g class="pz-select" transform="translate(${it.x.toFixed(1)} ${it.y.toFixed(1)})">`
+      + `<circle class="pz-ring" r="${r.toFixed(1)}"/>`
+      + `<g class="pz-handle" transform="translate(${hx.toFixed(1)} ${hy.toFixed(1)})">`
+      + `<circle class="pz-handle-hit" r="26"/><circle class="pz-handle-dot" r="16"/><path d="${arrow}"/></g></g>`;
+  }
 
   // The finished creation only: background, base, decorations. No selection ring, no hit areas, no interface.
   function artworkSvg(state, size) {
@@ -137,7 +156,7 @@
     }
 
     // ----- helpers for the paid session -----
-    const snapshot = () => ({ kind: state.kind, shape: state.shape, outer: state.outer, inner: state.inner, items: state.items.map(({ type, e, x, y, rot }) => ({ type, e, x, y, rot })) });
+    const snapshot = () => ({ kind: state.kind, shape: state.shape, outer: state.outer, inner: state.inner, items: state.items.map(({ type, e, x, y, rot, s }) => ({ type, e, x, y, rot, s })) });
     function saveNow() {
       clearTimeout(saveTimer);
       if (ctx && ctx.saveDesign && state && state.touched && editable) ctx.saveDesign(snapshot());   // an untouched blank design never replaces the saved one
@@ -159,6 +178,8 @@
       editable = false;
       stopDragListeners();
       drag = null;
+      if (state) state.selected = null;
+      svg?.querySelector('.pz-select')?.remove();
       if (ctx.end) ctx.end(reason);
       showEnded(reason);
     }
@@ -334,6 +355,8 @@
         actions.append(b);
         return b;
       };
+      panelParts.smaller = mk('pzSmaller', '➖ Smaller', 'secondary-button small', () => resizeSelected(1 / 1.25));
+      panelParts.bigger = mk('pzBigger', '➕ Bigger', 'secondary-button small', () => resizeSelected(1.25));
       panelParts.remove = mk('pzRemove', '🗑 Remove', 'secondary-button small', removeSelected);
       mk('pzClear', 'Clear', 'secondary-button small', () => { if (!editable) return; state.touched = true; state.items = []; state.selected = null; redraw(); });
       mk('pzAgain', 'Start again', 'secondary-button small', () => { if (editable) showChoose(); });
@@ -352,9 +375,9 @@
       if (!svg || !state) return;
       const items = state.items.map(it =>
         `<g class="pz-item${state.selected === it.id ? ' selected' : ''}" data-id="${it.id}" transform="${itemTransform(it)}">`
-        + `<circle r="36" fill="#000" fill-opacity="0"/>${itemSvg(state.kind, it)}`
-        + (state.selected === it.id ? '<circle r="36" fill="none" stroke="#2563eb" stroke-width="3" stroke-dasharray="7 5"/>' : '') + '</g>').join('');
-      svg.innerHTML = baseMarkup(state.kind, state.shape, state.outer, state.inner) + items;
+        + `${itemHit(it)}${itemSvg(state.kind, it)}</g>`).join('');
+      const picked = editable && state.selected != null ? find(state.selected) : null;
+      svg.innerHTML = baseMarkup(state.kind, state.shape, state.outer, state.inner) + items + (picked ? selectionMarkup(picked) : '');
       ['outer', 'inner'].forEach(key => panelParts[key].querySelectorAll('.pz-swatch').forEach(b => {
         const on = b.dataset.colour === state[key];
         b.classList.toggle('on', on);
@@ -366,6 +389,8 @@
         b.setAttribute('aria-pressed', String(on));
       });
       panelParts.remove.disabled = state.selected == null || !editable;
+      panelParts.smaller.disabled = !picked || (picked.s || BASE_SIZE) <= MIN_SIZE;
+      panelParts.bigger.disabled = !picked || (picked.s || BASE_SIZE) >= MAX_SIZE;
       saveSoon();
     }
 
@@ -387,6 +412,13 @@
       Object.assign(item, { e: emoji, rot: 0 });
       redraw();
       saveSoon();
+    }
+    function resizeSelected(factor) {
+      if (!editable || drag || state.selected == null) return;
+      const it = find(state.selected);
+      state.touched = true;
+      it.s = clampSize((it.s || BASE_SIZE) * factor);
+      redraw();
     }
     function removeSelected() {
       if (!editable || state.selected == null) return;
@@ -419,9 +451,24 @@
       const added = addItem(type);
       if (added) beginDrag(added, event, true);
     }
+    // Resizing keeps the centre still: the size follows the pointer's distance from it, relative to where it started.
+    function beginResize(item, event) {
+      state.touched = true;
+      const p = toSvg(event);
+      drag = { id: item.id, pid: event.pointerId, resize: true, sx: event.clientX, sy: event.clientY, moved: false,
+        dist: Math.max(1, Math.hypot(p.x - item.x, p.y - item.y)), size: item.s || BASE_SIZE };
+      root.addEventListener('pointermove', onMove);
+      root.addEventListener('pointerup', onUp);
+      root.addEventListener('pointercancel', onUp);
+    }
     function onCanvasDown(event) {
       event.preventDefault();
       if (drag || !editable) return;
+      if (event.target.closest?.('.pz-handle')) {
+        const picked = find(state.selected);
+        if (picked) beginResize(picked, event);
+        return;
+      }
       const node = event.target.closest ? event.target.closest('.pz-item') : null;
       const item = node ? find(Number(node.dataset.id)) : null;
       if (!item) { state.selected = null; redraw(); return; }
@@ -436,10 +483,19 @@
       drag.moved = true;
       const item = find(drag.id);
       const p = toSvg(event);
-      item.x = clamp(p.x + (drag.fromPanel ? 0 : drag.ox));
-      item.y = clamp(p.y + (drag.fromPanel ? 0 : drag.oy));
+      if (drag.resize) {
+        item.s = clampSize(drag.size * Math.hypot(p.x - item.x, p.y - item.y) / drag.dist);
+      } else {
+        item.x = clamp(p.x + (drag.fromPanel ? 0 : drag.ox));
+        item.y = clamp(p.y + (drag.fromPanel ? 0 : drag.oy));
+      }
       const node = svg.querySelector(`.pz-item[data-id="${item.id}"]`);
-      if (node) node.setAttribute('transform', itemTransform(item));
+      if (node) {
+        node.setAttribute('transform', itemTransform(item));
+        if (drag.resize) node.firstElementChild.outerHTML = itemHit(item);
+      }
+      const ring = svg.querySelector('.pz-select');
+      if (ring) ring.outerHTML = selectionMarkup(item);
     }
     function onUp(event) {
       if (!drag || event.pointerId !== drag.pid) return;
