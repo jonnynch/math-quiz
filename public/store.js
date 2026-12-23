@@ -274,7 +274,8 @@
     const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 60)
       .filter(i => i && typeof i.type === 'string' && /^[a-z]{2,12}$/.test(i.type) && Number.isFinite(i.x) && Number.isFinite(i.y)
         && (i.type !== 'sticker' || STICKERS.includes(i.e)))   // a sticker decoration also keeps its emoji `e`
-      .map(i => ({ type: i.type, ...(i.type === 'sticker' ? { e: i.e } : {}), x: Math.round(i.x * 10) / 10, y: Math.round(i.y * 10) / 10, rot: Number.isFinite(i.rot) ? Math.round(i.rot) : 0 }));
+      .map(i => ({ type: i.type, ...(i.type === 'sticker' ? { e: i.e } : {}), x: Math.round(i.x * 10) / 10, y: Math.round(i.y * 10) / 10, rot: Number.isFinite(i.rot) ? Math.round(i.rot) : 0,
+        ...(Number.isFinite(i.s) ? { s: Math.round(Math.max(24, Math.min(160, i.s))) } : {}) }));   // resized decorations only
     return { kind: raw.kind, shape: DESIGN_SHAPES.includes(raw.shape) ? raw.shape : 'round', outer, inner, items };
   }
   // Finished Dot to Dot pictures (newest first, one per picture): colours of regions and free-pen strokes.

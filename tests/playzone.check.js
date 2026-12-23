@@ -110,6 +110,24 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
   click($('pzRemove'));
   ok(nodes().length===before-1&&!inst._items().some(i=>i.id===mid),'pizza: the selected decoration can be removed');
   ptr(svg,'pointerdown',5,5); ok($('pzRemove').disabled,'pizza: tapping the empty canvas deselects');
+  { // resizing: handle drag and Smaller / Bigger change only the selected decoration
+    ok($('pzBigger').disabled&&!svg.querySelector('.pz-handle'),'resize: no handle or size buttons without a selection');
+    ptr(decoBtn('cheese'),'pointerdown',500,500); ptr(w,'pointermove',200,200); ptr(w,'pointerup',200,200);
+    const item=()=>last(), others=()=>JSON.stringify(inst._items().slice(0,-1)), rest=others();
+    ptr(svg.querySelector('.pz-handle-hit'),'pointerdown',234,234); ptr(w,'pointermove',268,268); ptr(w,'pointerup',268,268);
+    ok(item().s===104&&item().x===200&&item().y===200&&others()===rest,'resize: dragging the handle resizes that item without moving it');
+    ok(inst._artwork().includes('scale(2.000)'),'resize: the saved picture uses the new size');
+    click($('pzSmaller')); ok(item().s===83&&others()===rest,'resize: Smaller shrinks the selected item only');
+    for(let i=0;i<9;i++) click($('pzBigger'));
+    ok(item().s===160&&$('pzBigger').disabled,'resize: size stops at the maximum');
+    for(let i=0;i<12;i++) click($('pzSmaller'));
+    ok(item().s===24&&$('pzSmaller').disabled,'resize: size stops at the minimum');
+    const node=[...nodes()].pop(); ptr(node,'pointerdown',200,200); ptr(w,'pointermove',220,230); ptr(w,'pointerup',220,230);
+    ok(Math.abs(item().x-220)<1&&Math.abs(item().y-230)<1&&item().s===24,'resize: a resized item still moves and keeps its size');
+    await sleep(700);
+    ok(profile.playzone.design.items.some(i=>i.s===24)&&profile.playzone.design.items.filter(i=>'s' in i).length===1,'resize: the size is saved; unresized items are stored as before');
+    click($('pzRemove')); ok(!svg.querySelector('.pz-handle')&&JSON.stringify(inst._items())===rest,'resize: a resized item can be removed');
+  }
   // base + colours change the artwork
   const art1=inst._artwork();
   click(d.querySelector('.pz-shapes button[data-shape="heart"]'));
@@ -154,8 +172,10 @@ const store=()=>JSON.parse(w.localStorage.getItem('mathQuizBattle.v1')||'{}');
     ok(c._items().length===3&&profile.stickers.every(e=>c._artwork().includes('>'+e+'</text>')),kind+': collected stickers are placed and exported');
     await sleep(700);
     ok(profile.playzone.design.kind===kind&&profile.playzone.design.items.length===3,kind+': design saved with its stickers');
+    click($('pzBigger'));
     click($('pzAgain')); click($('pzResumeLast'));
     ok(w.MQPlayzone.current()._items().map(i=>i.e).join()===profile.stickers.join(),kind+': reopened');
+    ok(w.MQPlayzone.current()._items().map(i=>i.s||52).join()==='52,52,65',kind+': reopened with the resized sticker');
     click($('pzAgain'));
   }
   click(d.querySelector('.pz-pick-cake'));

@@ -753,6 +753,11 @@ body.pz-stage .app { padding-top: max(10px, env(safe-area-inset-top)); }
 .pz-deco { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 78px; padding: 4px 2px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: .7rem; font-weight: 800; color: var(--navy); touch-action: none; }
 .pz-deco svg { width: 46px; height: 46px; }
 .pz-item { cursor: grab; }
+.pz-ring { fill: none; stroke: #2563eb; stroke-width: 3; stroke-dasharray: 7 5; pointer-events: none; }
+.pz-handle { cursor: nwse-resize; }
+.pz-handle-hit { fill: transparent; }
+.pz-handle-dot { fill: #2563eb; stroke: #fff; stroke-width: 3; }
+.pz-handle path { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .pz-tools button:disabled { opacity: .45; }
 .pz-save { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: rgba(15, 23, 42, .78); color: #fff; text-align: center; }
 .pz-save-img { max-width: min(80vw, calc(var(--app-h) - 230px)); border-radius: 16px; background: #fff; }
