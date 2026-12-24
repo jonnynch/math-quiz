@@ -108,6 +108,8 @@
   const PALETTES = ['standard', 'cb'];
   const ON_OFF = ['off', 'on'];                   // read-aloud and sound effects: both off unless chosen
   const TEXT_SIZES = ['normal', 'large', 'xlarge'];
+  const LANGUAGES = ['en', 'zh-Hant'];
+  const DEFAULT_LANGUAGE = 'en';
 
   // Screen-time reward bank (Grade 1-6 only). Every reward number lives here so it is easy to adjust;
   // parents can change them in the Screen-time Bank window, and these are the defaults.
@@ -358,6 +360,7 @@
       // Optional custom icon: one of the profile's OWN collected stickers, or '' for the default avatar. Anything else
       // (missing, not a sticker, not collected, e.g. older or edited data) falls back to the default.
       icon: typeof raw.icon === 'string' && stickers.includes(raw.icon) ? raw.icon : '',
+      language: LANGUAGES.includes(raw.language) ? raw.language : DEFAULT_LANGUAGE,
       created: num(raw.created),
       stickers,
       totals: { games: num(totals.games), correct: num(totals.correct), taps: num(totals.taps), correctTaps: num(totals.correctTaps), bestStreak: num(totals.bestStreak) },
@@ -576,12 +579,13 @@
     },
     getProfiles: () => data.profiles,
     getProfile: (id) => data.profiles.find(p => p.id === id) || null,
-    addProfile(name, avatar) {
+    addProfile(name, avatar, language) {
       const cleanName = String(name || '').trim().replace(/\s+/g, ' ').slice(0, NAME_LENGTH);
       if (!cleanName) return { error: 'Please type a name.' };
       if (data.profiles.length >= MAX_PROFILES) return { error: `You can save up to ${MAX_PROFILES} profiles.` };
       if (data.profiles.some(p => p.name.toLowerCase() === cleanName.toLowerCase())) return { error: 'That name is already used.' };
-      const profile = cleanProfile({ id: newId(), name: cleanName, avatar, created: Date.now() });
+      const cleanLang = LANGUAGES.includes(language) ? language : DEFAULT_LANGUAGE;
+      const profile = cleanProfile({ id: newId(), name: cleanName, avatar, language: cleanLang, created: Date.now() });
       data.profiles.push(profile);
       return { profile, saved: save() };
     },
@@ -608,6 +612,17 @@
       if (!isRewardGrade(grade)) return { error: 'Choose a school grade from 1 to 6.' };
       profile.schoolGrade = grade;
       return { schoolGrade: grade, saved: save() };
+    },
+
+    profileLanguage(profile) {
+      return profile && LANGUAGES.includes(profile.language) ? profile.language : DEFAULT_LANGUAGE;
+    },
+
+    setProfileLanguage(profile, language) {
+      if (!profile || !data.profiles.includes(profile)) return { error: 'Choose a profile first.' };
+      if (!LANGUAGES.includes(language)) return { error: 'Choose a supported language.' };
+      profile.language = language;
+      return { language, saved: save() };
     },
     // Parent-only: needs a successful parent verification (see parent.js). Checked here, not just in the UI.
     deleteProfile(id) {

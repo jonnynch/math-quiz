@@ -540,8 +540,9 @@
     title.append(element('strong', '', profile.name));
     const t = profile.totals;
     const accuracy = t.taps ? `${Math.round((t.correctTaps / t.taps) * 100)}%` : '–';
+    const langLabel = Store.profileLanguage(profile) === 'zh-Hant' ? '繁體中文' : 'English';
     title.append(element('span', 'profile-meta',
-      `Games ${t.games} · Correct ${t.correct} (${accuracy}) · Best streak ${t.bestStreak} · Stickers ${profile.stickers.length}/${Store.STICKERS.length}`));
+      `Games ${t.games} · Correct ${t.correct} (${accuracy}) · Best streak ${t.bestStreak} · Stickers ${profile.stickers.length}/${Store.STICKERS.length} · ${langLabel}`));
     head.append(title);
 
     const actions = element('div', 'profile-actions');
@@ -705,8 +706,42 @@
     return box;
   }
 
+  function languageSection(profile) {
+    const box = element('div', 'school-grade');
+    box.append(element('p', 'detail-title', 'Question language'));
+    const current = Store.profileLanguage(profile);
+    const status = element('p', 'setting-help', current === 'zh-Hant'
+      ? 'Questions are shown in Traditional Chinese (繁體中文).'
+      : 'Questions are shown in English.');
+    status.dataset.profileLanguageStatus = current;
+    const row = element('div', 'backup-actions');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', `Question language for ${profile.name}`);
+    [
+      { value: 'en', label: 'English' },
+      { value: 'zh-Hant', label: '繁體中文 (Traditional Chinese)' }
+    ].forEach(item => {
+      const option = element('option', '', item.label);
+      option.value = item.value;
+      select.append(option);
+    });
+    select.value = current;
+    row.append(select);
+    box.append(status, row);
+
+    select.addEventListener('change', () => {
+      const result = Store.setProfileLanguage(profile, select.value);
+      renderProfiles();
+      if (result.error) profileListMessage(result.error);
+      else if (result.saved === false) profileListMessage('The language was changed, but this browser would not save it, so it may revert when the page is reloaded.');
+    });
+    return box;
+  }
+
   function profileDetails(profile) {
     const box = element('div', 'profile-details');
+
+    box.append(languageSection(profile));
 
     box.append(schoolGradeSection(profile));
 
@@ -765,7 +800,8 @@
 
   function addProfileFromForm() {
     const input = $('profileName');
-    const result = Store.addProfile(input.value, chosenAvatar);
+    const langSelect = $('profileLanguage');
+    const result = Store.addProfile(input.value, chosenAvatar, langSelect ? langSelect.value : 'en');
     const message = $('profileMessage');
     if (result.error) {
       message.textContent = result.error;
@@ -776,6 +812,7 @@
     message.classList.toggle('error', !result.saved);
     if (result.saved) Store.requestPersistence();
     input.value = '';
+    if (langSelect) langSelect.value = 'en';
     expandedId = null;
     api.refreshProfileSelects();
     // Pick the new profile for Player 1 if that player is still a guest.

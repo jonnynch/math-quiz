@@ -54,13 +54,13 @@
   }
 
   // Replaces whatever is being said (a replay never queues up). Returns true when speech was handed to the browser.
-  function speak(text) {
+  function speak(text, lang) {
     if (!speechSupported() || !text) return false;
     try {
       const synth = root.speechSynthesis;
       synth.cancel();
       const utterance = new root.SpeechSynthesisUtterance(text);
-      utterance.lang = document.documentElement.lang || 'en-US';
+      utterance.lang = lang || document.documentElement.lang || 'en-US';
       utterance.rate = 0.9;
       synth.speak(utterance);
       return true;
@@ -69,7 +69,7 @@
     }
   }
 
-  const speakQuestion = (question) => speak(questionSpeech(question));
+  const speakQuestion = (question, lang) => speak(questionSpeech(question), lang);
 
   // ---------- sound effects ----------
   let context = null;

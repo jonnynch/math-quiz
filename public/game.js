@@ -4,6 +4,7 @@
   'use strict';
 
   const Q = window.MQQuestions;
+  const QuestionI18n = window.MQQuestionI18n || { speechLang: () => 'en-US', translateQuestion: q => q };
   const Store = window.MQStore;
   const Menus = window.MQMenus;
   const Trophies = window.MQTrophies;
@@ -191,6 +192,7 @@
       id: number,
       name: profile ? `${Store.profileIcon(profile)} ${profile.name}` : `Player ${number}`,
       profile,
+      language: Store.profileLanguage(profile),
       difficulty,
       topic,
       setKey: key,
@@ -324,7 +326,10 @@
       : 'First correct answer wins the point. One wrong answer and you are out for this question.';
     // Read-aloud (if on): Solo at Age 2–6 reads the new question once. Nothing waits for it; the 🔊 button replays it.
     const only = state.players[0];
-    if (state.mode === 'solo' && only && AGE_LEVELS.includes(only.difficulty) && Sound.readAloudOn()) Sound.speakQuestion(only.currentQuestion);
+    if (state.mode === 'solo' && only && AGE_LEVELS.includes(only.difficulty) && Sound.readAloudOn()) {
+      const spokenQ = QuestionI18n.translateQuestion(only.currentQuestion, only.language);
+      Sound.speakQuestion(spokenQ, QuestionI18n.speechLang(only.language));
+    }
   }
 
   // ---------- figures: analogue clock and polygons (SVG) ----------
@@ -618,6 +623,8 @@
   }
 
   function createQuestionBoard(player, question) {
+    const displayQuestion = QuestionI18n.translateQuestion(question, player.language);
+    const speechLang = QuestionI18n.speechLang(player.language);
     const board = document.createElement('article');
     board.className = `question-board ${player.color}${state.mode === 'solo' ? ' solo' : ''}${question.simple ? ' toddler' : ''}${question.groups ? ' groups' : ''}${question.answerVisuals ? ' visual-choices' : ''}${question.answerVisuals && question.answerVisuals[0].type === 'blocks' ? ' block-choices' : ''}${question.figure ? ' has-figure' : ''}`;
     board.dataset.playerId = String(player.id);
@@ -641,28 +648,28 @@
       speak.addEventListener('pointerdown', (event) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         event.preventDefault();
-        Sound.speakQuestion(question);
+        Sound.speakQuestion(displayQuestion, speechLang);
       });
-      speak.addEventListener('click', (event) => { if (event.detail === 0) Sound.speakQuestion(question); });
+      speak.addEventListener('click', (event) => { if (event.detail === 0) Sound.speakQuestion(displayQuestion, speechLang); });
       topline.append(speak);
     }
 
     const text = document.createElement('h3');
     text.className = 'question-text';
-    showQuestionText(text, question.question);
+    showQuestionText(text, displayQuestion.question);
 
     const grid = document.createElement('div');
     grid.className = 'answer-grid';
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', `${player.name} answers`);
 
-    question.answers.forEach((answer, index) => {
+    displayQuestion.answers.forEach((answer, index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'answer-button';
       if (question.answerVisuals) button.append(createVisual(question.answerVisuals[index]));
       else button.textContent = question.simple ? answer : `${String.fromCharCode(65 + index)}. ${answer}`;
-      if (question.groups || question.answerVisuals) button.setAttribute('aria-label', question.answerLabels[index]);
+      if (question.groups || question.answerVisuals) button.setAttribute('aria-label', displayQuestion.answerLabels[index]);
       // pointerdown fires immediately for every finger, even when two players touch the screen at
       // nearly the same time (Safari can swallow 'click' events during multi-touch).
       button.addEventListener('pointerdown', (event) => {
@@ -695,7 +702,7 @@
       const visual = document.createElement('div');
       visual.className = `counting-visual${question.rowsOfFive ? ' rows-of-five' : ''}`;
       visual.setAttribute('role', 'img');
-      visual.setAttribute('aria-label', question.visualLabel);
+      visual.setAttribute('aria-label', displayQuestion.visualLabel);
       question.visual.forEach(emoji => {
         const item = document.createElement('span');
         item.textContent = emoji;
