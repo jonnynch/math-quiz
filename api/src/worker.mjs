@@ -99,12 +99,18 @@ function parseSave(profileId, body) {
   if (p.lastSetup !== null && !isObj(p.lastSetup)) throw bad('profile.lastSetup must be an object or null.');
   // Learning records (optional: older app versions do not send them). Kept inside the progress section, so no new table.
   if (p.learning !== undefined && !(isObj(p.learning) && Array.isArray(p.learning.answers) && p.learning.answers.length <= MAX_LEARNING)) throw bad('profile.learning must hold a list of answers.');
+  // Optional profile question language (stored in progress section so no new table/migration is needed).
+  if (p.language !== undefined && p.language !== 'en' && p.language !== 'zh-Hant') throw bad('profile.language must be en or zh-Hant.');
   return {
     baseVersion: body.baseVersion,
     schema: body.schema,
     columns: { name, avatar: p.avatar, schoolGrade: p.schoolGrade, created: p.created },
     sections: {
-      progress: { totals: p.totals, bests: p.bests, history: p.history, lastSetup: p.lastSetup, ...(p.learning !== undefined ? { learning: p.learning } : {}) },
+      progress: {
+        totals: p.totals, bests: p.bests, history: p.history, lastSetup: p.lastSetup,
+        ...(p.learning !== undefined ? { learning: p.learning } : {}),
+        ...(p.language !== undefined ? { language: p.language } : {})
+      },
       stickers: { stickers: p.stickers, icon: p.icon },
       trophies: p.trophies,
       rewards: p.rewards,
@@ -124,7 +130,8 @@ function assemble(row, data) {
       stickers: stickers.stickers, totals: progress.totals, bests: progress.bests, history: progress.history,
       trophies: JSON.parse(data.trophies), lastSetup: progress.lastSetup, schoolGrade: row.school_grade,
       rewards: JSON.parse(data.rewards), playzone: JSON.parse(data.playzone),
-      ...(progress.learning ? { learning: progress.learning } : {})
+      ...(progress.learning ? { learning: progress.learning } : {}),
+      ...(progress.language ? { language: progress.language } : {})
     }
   };
 }
