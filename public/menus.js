@@ -711,8 +711,8 @@
     box.append(element('p', 'detail-title', 'Question language'));
     const current = Store.profileLanguage(profile);
     const status = element('p', 'setting-help', current === 'zh-Hant'
-      ? 'Questions are shown in Traditional Chinese (繁體中文).'
-      : 'Questions are shown in English.');
+      ? 'Questions are shown in Traditional Chinese (繁體中文). Applies when starting your next game.'
+      : 'Questions are shown in English. Applies when starting your next game.');
     status.dataset.profileLanguageStatus = current;
     const row = element('div', 'backup-actions');
     const select = document.createElement('select');

@@ -134,6 +134,13 @@ function fakeD1() {
   ok(savedL.status === 200 && gotL.data.profile.learning && JSON.stringify(gotL.data.profile) === JSON.stringify(withLearning), 'learning records are saved with the progress section and read back unchanged');
   ok(!('learning' in got.data.profile), 'a profile saved by an older app (no learning records) still reads back without them');
   ok((await put(KL, 'pMia', gotL.data.version, { ...withLearning, learning: 'oops' })).status === 400 && (await put(KL, 'pMia', gotL.data.version, { ...withLearning, learning: { answers: new Array(1001).fill({}) } })).status === 400, 'invalid learning data is rejected');
+  const KLang = (await register()).deviceKey;
+  const withLang = profile({ language: 'zh-Hant' });
+  const savedLang = await put(KLang, 'pMia', 0, withLang);
+  const gotLang = await call('GET', '/api/v1/profiles/pMia', { key: KLang });
+  ok(savedLang.status === 200 && gotLang.data.profile.language === 'zh-Hant' && JSON.stringify(gotLang.data.profile) === JSON.stringify(withLang), 'profile language is saved with the progress section and read back unchanged');
+  ok(!('language' in got.data.profile), 'a profile saved without language still reads back without it');
+  ok((await put(KLang, 'pMia', gotLang.data.version, { ...withLang, language: 'fr' })).status === 400 && (await put(KLang, 'pMia', gotLang.data.version, { ...withLang, language: 123 })).status === 400, 'invalid profile language is rejected');
   const list = await call('GET', '/api/v1/profiles', { key: K });
   ok(list.data.profiles.length === 1 && list.data.dataVersion === 1 && list.data.profiles[0].profile.name === 'Mia', 'profile list returns all profiles with the data version');
   const ver = await call('GET', '/api/v1/version', { key: K });

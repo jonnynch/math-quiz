@@ -16,8 +16,31 @@
 
   // Turns maths symbols into words so speech engines read them naturally ("7 + 5" -> "7 plus 5").
   // Never describes pictures/objects (that could give the answer away); only the question text and answers.
-  function spokenText(text) {
-    return String(text == null ? '' : text)
+  const isZh = (lang) => String(lang || '').toLowerCase().startsWith('zh');
+
+  function spokenText(text, lang) {
+    const raw = String(text == null ? '' : text);
+    if (isZh(lang)) {
+      return raw
+        .replace(/^比較大小：\s*(.+?)\s+\?\s+(.+?)$/, '比較 $1 和 $2')
+        .replace(/^Compare:\s*(.+?)\s+\?\s+(.+?)$/, '比較 $1 和 $2')
+        .replace(/[<=>]\s*[（(]([^）)]+)[）)]/g, '$1')
+        .replace(/\$(\d+)/g, '$1 元')
+        .replace(/(\d+)c\b/g, '$1 仙')
+        .replace(/(\d+)\s*\/\s*(\d+)/g, '$2 分之 $1')
+        .replace(/\+/g, ' 加 ')
+        .replace(/[−–]/g, ' 減 ')
+        .replace(/(?<=\d|\s)-(?=\s|\d)/g, ' 減 ')
+        .replace(/×/g, ' 乘以 ')
+        .replace(/÷/g, ' 除以 ')
+        .replace(/=/g, ' 等於 ')
+        .replace(/</g, ' 小於 ')
+        .replace(/>/g, ' 大於 ')
+        .replace(/(^|[\s/])\?(?=[\s/]|$)/g, '$1 多少 ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    return raw
       .replace(/^Compare:\s*(.+?)\s+\?\s+(.+?)$/, 'Compare $1 and $2')
       .replace(/[<=>]\s*\(([^)]+)\)/g, '$1')                 // "< (less than)" -> "less than"
       .replace(/\$(\d+)/g, '$1 dollars')
@@ -37,15 +60,20 @@
   }
 
   // One string: the question, then "A, 5. B, 7. ..." (the letters are shown on screen except for the youngest boards).
-  function questionSpeech(question) {
+  function questionSpeech(question, lang) {
+    const zh = isZh(lang);
     const letters = !question.simple;
     const answers = (question.answerLabels || question.answers || []).map((answer, index) =>
-      `${letters ? `${String.fromCharCode(65 + index)}, ` : ''}${spokenText(answer)}`);
+      `${letters ? `${String.fromCharCode(65 + index)}, ` : ''}${spokenText(answer, lang)}`);
     // A counting sequence is part of the question (3, 4, ?, 6); pictures are never described.
-    const sequence = question.numbers ? ` ${question.numbers.join(', ').replace('?', 'what')}.` : '';
-    const coins = question.coins ? `Coins: ${question.coins.map(v => v >= 100 ? `${v / 100} dollar` : `${v} cents`).join(', ')}. ` : '';
-    const intro = coins + spokenText(question.question) + sequence;
-    return answers.length ? `${intro} ${/[?.!]$/.test(intro) ? '' : '. '}${answers.join('. ')}.` : intro;
+    const sequence = question.numbers ? ` ${question.numbers.join(', ').replace('?', zh ? '多少' : 'what')}.` : '';
+    const coins = question.coins
+      ? (zh
+        ? `硬幣：${question.coins.map(v => v >= 100 ? `${v / 100} 元` : `${v} 仙`).join('、')}。`
+        : `Coins: ${question.coins.map(v => v >= 100 ? `${v / 100} dollar` : `${v} cents`).join(', ')}. `)
+      : '';
+    const intro = coins + spokenText(question.question, lang) + sequence;
+    return answers.length ? `${intro} ${/[?.!？。]$/.test(intro) ? '' : (zh ? '。' : '. ')}${answers.join(zh ? '。' : '. ')}.` : intro;
   }
 
   function stopSpeech() {
@@ -69,7 +97,7 @@
     }
   }
 
-  const speakQuestion = (question, lang) => speak(questionSpeech(question), lang);
+  const speakQuestion = (question, lang) => speak(questionSpeech(question, lang), lang);
 
   // ---------- sound effects ----------
   let context = null;
